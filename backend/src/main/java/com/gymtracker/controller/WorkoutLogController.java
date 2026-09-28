@@ -1,0 +1,32 @@
+package com.gymtracker.controller;
+
+import com.gymtracker.model.WorkoutLog;
+import com.gymtracker.service.WorkoutLogService;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Optional;
+
+@RestController
+@RequestMapping("/api/workout-logs")
+public class WorkoutLogController {
+
+    private final WorkoutLogService workoutLogService;
+
+    public WorkoutLogController(WorkoutLogService workoutLogService) {
+        this.workoutLogService = workoutLogService;
+    }
+
+    @GetMapping
+    public List<WorkoutLog> getAllWorkoutLogs() {
+        return workoutLogService.getAllWorkoutLogs();
+    }
+
+    @GetMapping("/{id}")
+    public Optional<WorkoutLog> getWorkoutLogById(@PathVariable Long id) {
+        return workoutLogService.getWorkoutLogById(id);
+    }
+}
