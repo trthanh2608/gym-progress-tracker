@@ -23,4 +23,8 @@ public class ExerciseSetService {
     public Optional<ExerciseSet> getExerciseSetById(Long id) {
         return exerciseSetRepository.findById(id);
     }
+
+    public ExerciseSet createExerciseSet(ExerciseSet exerciseSet) {
+        return exerciseSetRepository.save(exerciseSet);
+    }
 }
