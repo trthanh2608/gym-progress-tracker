@@ -2,9 +2,11 @@ package com.gymtracker.controller;
 
 import com.gymtracker.model.ExerciseSet;
 import com.gymtracker.service.ExerciseSetService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,5 +37,14 @@ public class ExerciseSetController {
     @PostMapping
     public ExerciseSet createExerciseSet(@RequestBody ExerciseSet exerciseSet) {
         return exerciseSetService.createExerciseSet(exerciseSet);
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<ExerciseSet> updateExerciseSet(@PathVariable Long id, @RequestBody ExerciseSet exerciseSet) {
+        Optional<ExerciseSet> updatedExerciseSet = exerciseSetService.updateExerciseSet(id, exerciseSet);
+        if (updatedExerciseSet.isPresent()) {
+            return ResponseEntity.ok(updatedExerciseSet.get());
+        }
+        return ResponseEntity.notFound().build();
     }
 }

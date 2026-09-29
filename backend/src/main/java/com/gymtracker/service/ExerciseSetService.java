@@ -27,4 +27,17 @@ public class ExerciseSetService {
     public ExerciseSet createExerciseSet(ExerciseSet exerciseSet) {
         return exerciseSetRepository.save(exerciseSet);
     }
+
+    public Optional<ExerciseSet> updateExerciseSet(Long id, ExerciseSet updatedExerciseSet) {
+        Optional<ExerciseSet> optionalExerciseSet = exerciseSetRepository.findById(id);
+        if (optionalExerciseSet.isPresent()) {
+            ExerciseSet existingExerciseSet = optionalExerciseSet.get();
+            existingExerciseSet.setWorkoutLog(updatedExerciseSet.getWorkoutLog());
+            existingExerciseSet.setSetNumber(updatedExerciseSet.getSetNumber());
+            existingExerciseSet.setWeight(updatedExerciseSet.getWeight());
+            existingExerciseSet.setReps(updatedExerciseSet.getReps());
+            return Optional.of(exerciseSetRepository.save(existingExerciseSet));
+        }
+        return Optional.empty();
+    }
 }
