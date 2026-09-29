@@ -27,4 +27,15 @@ public class ExerciseService {
     public Exercise createExercise(Exercise exercise) {
         return exerciseRepository.save(exercise);
     }
+
+    public Optional<Exercise> updateExercise(Long id, Exercise updatedExercise) {
+        Optional<Exercise> optionalExercise = exerciseRepository.findById(id);
+        if (optionalExercise.isPresent()) {
+            Exercise existingExercise = optionalExercise.get();
+            existingExercise.setName(updatedExercise.getName());
+            existingExercise.setMuscleGroup(updatedExercise.getMuscleGroup());
+            return Optional.of(exerciseRepository.save(existingExercise));
+        }
+        return Optional.empty();
+    }
 }
