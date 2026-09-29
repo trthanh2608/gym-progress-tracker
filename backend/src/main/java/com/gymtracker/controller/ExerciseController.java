@@ -3,6 +3,7 @@ package com.gymtracker.controller;
 import com.gymtracker.model.Exercise;
 import com.gymtracker.service.ExerciseService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,6 +45,15 @@ public class ExerciseController {
         Optional<Exercise> updatedExercise = exerciseService.updateExercise(id, exercise);
         if (updatedExercise.isPresent()) {
             return ResponseEntity.ok(updatedExercise.get());
+        }
+        return ResponseEntity.notFound().build();
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteExercise(@PathVariable Long id) {
+        boolean deleted = exerciseService.deleteExercise(id);
+        if (deleted) {
+            return ResponseEntity.noContent().build();
         }
         return ResponseEntity.notFound().build();
     }
