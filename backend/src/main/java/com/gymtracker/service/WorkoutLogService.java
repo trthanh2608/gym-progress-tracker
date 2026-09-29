@@ -23,4 +23,8 @@ public class WorkoutLogService {
     public Optional<WorkoutLog> getWorkoutLogById(Long id) {
         return workoutLogRepository.findById(id);
     }
+
+    public WorkoutLog createWorkoutLog(WorkoutLog workoutLog) {
+        return workoutLogRepository.save(workoutLog);
+    }
 }

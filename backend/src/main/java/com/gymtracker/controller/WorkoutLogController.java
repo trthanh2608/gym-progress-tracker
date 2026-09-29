@@ -4,6 +4,8 @@ import com.gymtracker.model.WorkoutLog;
 import com.gymtracker.service.WorkoutLogService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,5 +30,10 @@ public class WorkoutLogController {
     @GetMapping("/{id}")
     public Optional<WorkoutLog> getWorkoutLogById(@PathVariable Long id) {
         return workoutLogService.getWorkoutLogById(id);
+    }
+
+    @PostMapping
+    public WorkoutLog createWorkoutLog(@RequestBody WorkoutLog workoutLog) {
+        return workoutLogService.createWorkoutLog(workoutLog);
     }
 }
