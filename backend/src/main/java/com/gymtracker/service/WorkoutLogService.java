@@ -39,4 +39,12 @@ public class WorkoutLogService {
         }
         return Optional.empty();
     }
+
+    public boolean deleteWorkoutLog(Long id) {
+        if (workoutLogRepository.existsById(id)) {
+            workoutLogRepository.deleteById(id);
+            return true;
+        }
+        return false;
+    }
 }
