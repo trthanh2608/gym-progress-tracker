@@ -23,4 +23,8 @@ public class ExerciseService {
     public Optional<Exercise> getExerciseById(Long id) {
         return exerciseRepository.findById(id);
     }
+
+    public Exercise createExercise(Exercise exercise) {
+        return exerciseRepository.save(exercise);
+    }
 }
