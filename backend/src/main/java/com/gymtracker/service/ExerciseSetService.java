@@ -40,4 +40,12 @@ public class ExerciseSetService {
         }
         return Optional.empty();
     }
+
+    public boolean deleteExerciseSet(Long id) {
+        if (exerciseSetRepository.existsById(id)) {
+            exerciseSetRepository.deleteById(id);
+            return true;
+        }
+        return false;
+    }
 }
