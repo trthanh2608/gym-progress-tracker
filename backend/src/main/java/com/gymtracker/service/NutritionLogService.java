@@ -23,4 +23,8 @@ public class NutritionLogService {
     public Optional<NutritionLog> getNutritionLogById(Long id) {
         return nutritionLogRepository.findById(id);
     }
+
+    public NutritionLog createNutritionLog(NutritionLog nutritionLog) {
+        return nutritionLogRepository.save(nutritionLog);
+    }
 }

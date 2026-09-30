@@ -4,6 +4,8 @@ import com.gymtracker.model.NutritionLog;
 import com.gymtracker.service.NutritionLogService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,5 +30,10 @@ public class NutritionLogController {
     @GetMapping("/{id}")
     public Optional<NutritionLog> getNutritionLogById(@PathVariable Long id) {
         return nutritionLogService.getNutritionLogById(id);
+    }
+
+    @PostMapping
+    public NutritionLog createNutritionLog(@RequestBody NutritionLog nutritionLog) {
+        return nutritionLogService.createNutritionLog(nutritionLog);
     }
 }
