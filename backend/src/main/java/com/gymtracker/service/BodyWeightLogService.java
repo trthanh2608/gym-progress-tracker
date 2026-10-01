@@ -39,4 +39,12 @@ public class BodyWeightLogService {
         }
         return Optional.empty();
     }
+
+    public boolean deleteBodyWeightLog(Long id) {
+        if (bodyWeightLogRepository.existsById(id)) {
+            bodyWeightLogRepository.deleteById(id);
+            return true;
+        }
+        return false;
+    }
 }
