@@ -2,9 +2,11 @@ package com.gymtracker.controller;
 
 import com.gymtracker.model.BodyWeightLog;
 import com.gymtracker.service.BodyWeightLogService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,5 +37,14 @@ public class BodyWeightLogController {
     @PostMapping
     public BodyWeightLog createBodyWeightLog(@RequestBody BodyWeightLog bodyWeightLog) {
         return bodyWeightLogService.createBodyWeightLog(bodyWeightLog);
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<BodyWeightLog> updateBodyWeightLog(@PathVariable Long id, @RequestBody BodyWeightLog bodyWeightLog) {
+        Optional<BodyWeightLog> updatedBodyWeightLog = bodyWeightLogService.updateBodyWeightLog(id, bodyWeightLog);
+        if (updatedBodyWeightLog.isPresent()) {
+            return ResponseEntity.ok(updatedBodyWeightLog.get());
+        }
+        return ResponseEntity.notFound().build();
     }
 }

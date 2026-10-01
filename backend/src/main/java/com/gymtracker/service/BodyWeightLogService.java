@@ -27,4 +27,16 @@ public class BodyWeightLogService {
     public BodyWeightLog createBodyWeightLog(BodyWeightLog bodyWeightLog) {
         return bodyWeightLogRepository.save(bodyWeightLog);
     }
+
+    public Optional<BodyWeightLog> updateBodyWeightLog(Long id, BodyWeightLog updatedBodyWeightLog) {
+        Optional<BodyWeightLog> optionalBodyWeightLog = bodyWeightLogRepository.findById(id);
+        if (optionalBodyWeightLog.isPresent()) {
+            BodyWeightLog existingBodyWeightLog = optionalBodyWeightLog.get();
+            existingBodyWeightLog.setUser(updatedBodyWeightLog.getUser());
+            existingBodyWeightLog.setLogDate(updatedBodyWeightLog.getLogDate());
+            existingBodyWeightLog.setWeight(updatedBodyWeightLog.getWeight());
+            return Optional.of(bodyWeightLogRepository.save(existingBodyWeightLog));
+        }
+        return Optional.empty();
+    }
 }
