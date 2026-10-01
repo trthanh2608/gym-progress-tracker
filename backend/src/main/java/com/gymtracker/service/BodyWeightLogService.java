@@ -23,4 +23,8 @@ public class BodyWeightLogService {
     public Optional<BodyWeightLog> getBodyWeightLogById(Long id) {
         return bodyWeightLogRepository.findById(id);
     }
+
+    public BodyWeightLog createBodyWeightLog(BodyWeightLog bodyWeightLog) {
+        return bodyWeightLogRepository.save(bodyWeightLog);
+    }
 }
