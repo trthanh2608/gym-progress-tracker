@@ -42,4 +42,12 @@ public class NutritionLogService {
         }
         return Optional.empty();
     }
+
+    public boolean deleteNutritionLog(Long id) {
+        if (nutritionLogRepository.existsById(id)) {
+            nutritionLogRepository.deleteById(id);
+            return true;
+        }
+        return false;
+    }
 }
