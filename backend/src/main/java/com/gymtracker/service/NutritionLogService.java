@@ -27,4 +27,19 @@ public class NutritionLogService {
     public NutritionLog createNutritionLog(NutritionLog nutritionLog) {
         return nutritionLogRepository.save(nutritionLog);
     }
+
+    public Optional<NutritionLog> updateNutritionLog(Long id, NutritionLog updatedNutritionLog) {
+        Optional<NutritionLog> optionalNutritionLog = nutritionLogRepository.findById(id);
+        if (optionalNutritionLog.isPresent()) {
+            NutritionLog existingNutritionLog = optionalNutritionLog.get();
+            existingNutritionLog.setUser(updatedNutritionLog.getUser());
+            existingNutritionLog.setLogDate(updatedNutritionLog.getLogDate());
+            existingNutritionLog.setCalories(updatedNutritionLog.getCalories());
+            existingNutritionLog.setProtein(updatedNutritionLog.getProtein());
+            existingNutritionLog.setCarbs(updatedNutritionLog.getCarbs());
+            existingNutritionLog.setFat(updatedNutritionLog.getFat());
+            return Optional.of(nutritionLogRepository.save(existingNutritionLog));
+        }
+        return Optional.empty();
+    }
 }

@@ -2,9 +2,11 @@ package com.gymtracker.controller;
 
 import com.gymtracker.model.NutritionLog;
 import com.gymtracker.service.NutritionLogService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -35,5 +37,14 @@ public class NutritionLogController {
     @PostMapping
     public NutritionLog createNutritionLog(@RequestBody NutritionLog nutritionLog) {
         return nutritionLogService.createNutritionLog(nutritionLog);
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<NutritionLog> updateNutritionLog(@PathVariable Long id, @RequestBody NutritionLog nutritionLog) {
+        Optional<NutritionLog> updatedNutritionLog = nutritionLogService.updateNutritionLog(id, nutritionLog);
+        if (updatedNutritionLog.isPresent()) {
+            return ResponseEntity.ok(updatedNutritionLog.get());
+        }
+        return ResponseEntity.notFound().build();
     }
 }
