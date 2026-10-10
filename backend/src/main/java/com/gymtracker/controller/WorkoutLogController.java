@@ -1,7 +1,10 @@
 package com.gymtracker.controller;
 
+import com.gymtracker.dto.WorkoutLogRequest;
+import com.gymtracker.dto.WorkoutResponse;
 import com.gymtracker.model.WorkoutLog;
 import com.gymtracker.service.WorkoutLogService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,8 +39,9 @@ public class WorkoutLogController {
     }
 
     @PostMapping
-    public WorkoutLog createWorkoutLog(@RequestBody WorkoutLog workoutLog) {
-        return workoutLogService.createWorkoutLog(workoutLog);
+    public ResponseEntity<WorkoutResponse> createWorkoutLog(@RequestBody WorkoutLogRequest request) {
+        WorkoutResponse response = workoutLogService.submitWorkout(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @PutMapping("/{id}")
