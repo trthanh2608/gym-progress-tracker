@@ -1,5 +1,6 @@
 package com.gymtracker.model;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -22,6 +23,7 @@ public class BodyWeightLog {
     @ManyToOne
     private User user;
 
+    @JsonAlias({"measurementDate", "date"})
     private LocalDate logDate;
     private Double weight;
 
@@ -75,5 +77,15 @@ public class BodyWeightLog {
 
     public void setWeight(Double weight) {
         this.weight = weight;
+    }
+
+    public LocalDate getMeasurementDate() {
+        return logDate;
+    }
+
+    public void setMeasurementDate(LocalDate measurementDate) {
+        if (this.logDate == null) {
+            this.logDate = measurementDate;
+        }
     }
 }

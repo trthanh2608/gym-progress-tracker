@@ -2,6 +2,7 @@ package com.gymtracker.controller;
 
 import com.gymtracker.model.BodyWeightLog;
 import com.gymtracker.service.BodyWeightLogService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -36,8 +37,9 @@ public class BodyWeightLogController {
     }
 
     @PostMapping
-    public BodyWeightLog createBodyWeightLog(@RequestBody BodyWeightLog bodyWeightLog) {
-        return bodyWeightLogService.createBodyWeightLog(bodyWeightLog);
+    public ResponseEntity<BodyWeightLog> createBodyWeightLog(@RequestBody BodyWeightLog bodyWeightLog) {
+        BodyWeightLog created = bodyWeightLogService.createBodyWeightLog(bodyWeightLog);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PutMapping("/{id}")

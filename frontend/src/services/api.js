@@ -67,3 +67,40 @@ export async function getWorkoutHistory() {
 }
 
 export const getWorkoutLogs = getWorkoutHistory
+
+export async function getBodyWeightLogs() {
+  const response = await fetch(`${API_BASE_URL}/body-weight-logs`)
+
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch body weight logs: ${response.status} ${response.statusText}`,
+    )
+  }
+
+  return response.json()
+}
+
+export async function createBodyWeightLog(bodyWeightLog) {
+  const response = await fetch(`${API_BASE_URL}/body-weight-logs`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(bodyWeightLog),
+  })
+
+  if (!response.ok) {
+    let errorMessage = `Failed to save body weight: ${response.status} ${response.statusText}`
+    try {
+      const errorData = await response.json()
+      if (errorData && (errorData.message || errorData.error)) {
+        errorMessage = errorData.message || errorData.error
+      }
+    } catch {
+      // ignore json parse error
+    }
+    throw new Error(errorMessage)
+  }
+
+  return response.json()
+}
