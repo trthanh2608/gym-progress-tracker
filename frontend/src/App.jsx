@@ -7,6 +7,7 @@ import BodyWeightForm from './components/BodyWeightForm'
 import BodyWeightHistory from './components/BodyWeightHistory'
 import NutritionForm from './components/NutritionForm'
 import NutritionHistory from './components/NutritionHistory'
+import Dashboard from './components/Dashboard'
 import { getExercises } from './services/api'
 import './App.css'
 
@@ -17,6 +18,7 @@ function App() {
   const [workoutRefreshKey, setWorkoutRefreshKey] = useState(0)
   const [weightRefreshKey, setWeightRefreshKey] = useState(0)
   const [nutritionRefreshKey, setNutritionRefreshKey] = useState(0)
+  const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0)
 
   useEffect(() => {
     async function loadExercises() {
@@ -35,19 +37,24 @@ function App() {
 
   const handleWorkoutAdded = () => {
     setWorkoutRefreshKey((prev) => prev + 1)
+    setDashboardRefreshKey((prev) => prev + 1)
   }
 
   const handleWeightAdded = () => {
     setWeightRefreshKey((prev) => prev + 1)
+    setDashboardRefreshKey((prev) => prev + 1)
   }
 
   const handleNutritionAdded = () => {
     setNutritionRefreshKey((prev) => prev + 1)
+    setDashboardRefreshKey((prev) => prev + 1)
   }
 
   return (
     <div className="app-container">
       <Header />
+
+<Dashboard refreshKey={dashboardRefreshKey} />
 
       <main className="cards-grid">
         <DashboardCard
