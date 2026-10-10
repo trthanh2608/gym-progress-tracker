@@ -104,3 +104,28 @@ export async function createBodyWeightLog(bodyWeightLog) {
 
   return response.json()
 }
+export async function createNutritionLog(nutritionLog) {
+  const response = await fetch(`${API_BASE_URL}/nutrition-logs`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(nutritionLog),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Failed to create nutrition log: ${response.status} ${response.statusText}`)
+  }
+
+  return response.json()
+}
+
+export async function getNutritionLogs() {
+  const response = await fetch(`${API_BASE_URL}/nutrition-logs`)
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch nutrition logs: ${response.status} ${response.statusText}`)
+  }
+
+  return response.json()
+}

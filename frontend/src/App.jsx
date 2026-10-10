@@ -5,6 +5,8 @@ import WorkoutForm from './components/WorkoutForm'
 import WorkoutHistory from './components/WorkoutHistory'
 import BodyWeightForm from './components/BodyWeightForm'
 import BodyWeightHistory from './components/BodyWeightHistory'
+import NutritionForm from './components/NutritionForm'
+import NutritionHistory from './components/NutritionHistory'
 import { getExercises } from './services/api'
 import './App.css'
 
@@ -14,6 +16,7 @@ function App() {
   const [error, setError] = useState(null)
   const [workoutRefreshKey, setWorkoutRefreshKey] = useState(0)
   const [weightRefreshKey, setWeightRefreshKey] = useState(0)
+  const [nutritionRefreshKey, setNutritionRefreshKey] = useState(0)
 
   useEffect(() => {
     async function loadExercises() {
@@ -36,6 +39,10 @@ function App() {
 
   const handleWeightAdded = () => {
     setWeightRefreshKey((prev) => prev + 1)
+  }
+
+  const handleNutritionAdded = () => {
+    setNutritionRefreshKey((prev) => prev + 1)
   }
 
   return (
@@ -64,6 +71,10 @@ function App() {
       <BodyWeightForm onWeightAdded={handleWeightAdded} />
 
       <BodyWeightHistory refreshKey={weightRefreshKey} />
+
+      <NutritionForm onNutritionAdded={handleNutritionAdded} />
+
+      <NutritionHistory refreshKey={nutritionRefreshKey} />
 
       <section className="exercises-section">
         <h2>Available Exercises</h2>

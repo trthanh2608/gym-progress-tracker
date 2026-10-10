@@ -3,6 +3,9 @@ package com.gymtracker.service;
 import com.gymtracker.model.NutritionLog;
 import com.gymtracker.repository.NutritionLogRepository;
 import org.springframework.stereotype.Service;
+import com.gymtracker.model.User;
+import com.gymtracker.repository.UserRepository;
+import com.gymtracker.exception.ResourceNotFoundException;
 
 import java.util.List;
 import java.util.Optional;
@@ -10,10 +13,14 @@ import java.util.Optional;
 @Service
 public class NutritionLogService {
 
-    private final NutritionLogRepository nutritionLogRepository;
+    private static final Long DEFAULT_USER_ID = 1L;
 
-    public NutritionLogService(NutritionLogRepository nutritionLogRepository) {
+    private final NutritionLogRepository nutritionLogRepository;
+    private final UserRepository userRepository;
+
+    public NutritionLogService(NutritionLogRepository nutritionLogRepository, UserRepository userRepository) {
         this.nutritionLogRepository = nutritionLogRepository;
+        this.userRepository = userRepository;
     }
 
     public List<NutritionLog> getAllNutritionLogs() {
@@ -25,6 +32,11 @@ public class NutritionLogService {
     }
 
     public NutritionLog createNutritionLog(NutritionLog nutritionLog) {
+        if (nutritionLog.getUser() == null) {
+            User user = userRepository.findById(DEFAULT_USER_ID)
+                    .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + DEFAULT_USER_ID));
+            nutritionLog.setUser(user);
+        }
         return nutritionLogRepository.save(nutritionLog);
     }
 
