@@ -101,6 +101,12 @@ public class WorkoutLogService {
         return submitWorkout(request);
     }
 
+    public List<WorkoutResponse> getWorkoutHistory() {
+        return exerciseSetRepository.findAll().stream()
+                .map(set -> new WorkoutResponse(set.getWorkoutLog(), set))
+                .toList();
+    }
+
     public Optional<WorkoutLog> updateWorkoutLog(Long id, WorkoutLog updatedWorkoutLog) {
         Optional<WorkoutLog> optionalWorkoutLog = workoutLogRepository.findById(id);
         if (optionalWorkoutLog.isPresent()) {

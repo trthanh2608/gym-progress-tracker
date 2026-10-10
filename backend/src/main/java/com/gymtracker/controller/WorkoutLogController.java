@@ -33,6 +33,11 @@ public class WorkoutLogController {
         return workoutLogService.getAllWorkoutLogs();
     }
 
+    @GetMapping("/history")
+    public List<WorkoutResponse> getWorkoutHistory() {
+        return workoutLogService.getWorkoutHistory();
+    }
+
     @GetMapping("/{id}")
     public Optional<WorkoutLog> getWorkoutLogById(@PathVariable Long id) {
         return workoutLogService.getWorkoutLogById(id);

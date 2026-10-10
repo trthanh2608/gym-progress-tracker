@@ -151,4 +151,21 @@ class WorkoutLogControllerTest {
         mockMvc.perform(delete("/api/workout-logs/100"))
                 .andExpect(status().isNoContent());
     }
+
+    @Test
+    void getWorkoutHistory_returnsOk() throws Exception {
+        Exercise exercise = new Exercise(2L, "Squat", "Legs");
+        WorkoutLog workoutLog = new WorkoutLog(10L, null, exercise, LocalDate.of(2026, 10, 10));
+        ExerciseSet exerciseSet = new ExerciseSet(20L, workoutLog, 1, 120.0, 8);
+        WorkoutResponse response = new WorkoutResponse(workoutLog, exerciseSet);
+
+        when(workoutLogService.getWorkoutHistory()).thenReturn(java.util.List.of(response));
+
+        mockMvc.perform(get("/api/workout-logs/history"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].exerciseName").value("Squat"))
+                .andExpect(jsonPath("$[0].workoutDate").value("2026-10-10"))
+                .andExpect(jsonPath("$[0].weight").value(120.0))
+                .andExpect(jsonPath("$[0].reps").value(8));
+    }
 }

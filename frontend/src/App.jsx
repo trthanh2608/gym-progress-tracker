@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import Header from './components/Header'
 import DashboardCard from './components/DashboardCard'
 import WorkoutForm from './components/WorkoutForm'
+import WorkoutHistory from './components/WorkoutHistory'
 import { getExercises } from './services/api'
 import './App.css'
 
@@ -9,6 +10,7 @@ function App() {
   const [exercises, setExercises] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [workoutRefreshKey, setWorkoutRefreshKey] = useState(0)
 
   useEffect(() => {
     async function loadExercises() {
@@ -24,6 +26,10 @@ function App() {
 
     loadExercises()
   }, [])
+
+  const handleWorkoutAdded = () => {
+    setWorkoutRefreshKey((prev) => prev + 1)
+  }
 
   return (
     <div className="app-container">
@@ -44,7 +50,9 @@ function App() {
         />
       </main>
 
-      <WorkoutForm />
+      <WorkoutForm onWorkoutAdded={handleWorkoutAdded} />
+
+      <WorkoutHistory refreshKey={workoutRefreshKey} />
 
       <section className="exercises-section">
         <h2>Available Exercises</h2>

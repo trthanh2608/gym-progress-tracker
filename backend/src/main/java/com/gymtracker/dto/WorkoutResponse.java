@@ -35,11 +35,18 @@ public class WorkoutResponse {
             this.workoutDate = workoutLog.getWorkoutDate();
         }
         if (exerciseSet != null) {
+            if (this.id == null) {
+                this.id = exerciseSet.getId();
+            }
             this.setNumber = exerciseSet.getSetNumber();
             this.weight = exerciseSet.getWeight();
             this.reps = exerciseSet.getReps();
             this.sets = Collections.singletonList(exerciseSet);
         }
+    }
+
+    public String getExerciseName() {
+        return exercise != null ? exercise.getName() : null;
     }
 
     public Long getId() {

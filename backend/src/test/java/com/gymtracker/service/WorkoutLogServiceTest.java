@@ -161,4 +161,21 @@ class WorkoutLogServiceTest {
                 workoutLogService.submitWorkout(null));
         assertEquals("Request body cannot be null", ex.getMessage());
     }
+
+    @Test
+    void getWorkoutHistory_returnsList() {
+        LocalDate date = LocalDate.of(2026, 10, 10);
+        WorkoutLog log = new WorkoutLog(1L, sampleUser, sampleExercise, date);
+        ExerciseSet set = new ExerciseSet(2L, log, 1, 75.0, 12);
+
+        when(exerciseSetRepository.findAll()).thenReturn(java.util.List.of(set));
+
+        java.util.List<WorkoutResponse> history = workoutLogService.getWorkoutHistory();
+
+        assertEquals(1, history.size());
+        assertEquals("Bench Press", history.get(0).getExerciseName());
+        assertEquals(date, history.get(0).getWorkoutDate());
+        assertEquals(75.0, history.get(0).getWeight());
+        assertEquals(12, history.get(0).getReps());
+    }
 }

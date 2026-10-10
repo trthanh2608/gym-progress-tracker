@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { getExercises, createWorkoutLog } from '../services/api'
 
-function WorkoutForm() {
+function WorkoutForm({ onWorkoutAdded }) {
   // Exercises list and loading/error state
   const [exercises, setExercises] = useState([])
   const [loading, setLoading] = useState(true)
@@ -60,6 +60,9 @@ function WorkoutForm() {
       setWorkoutDate('')
       setWeight('')
       setReps('')
+      if (typeof onWorkoutAdded === 'function') {
+        onWorkoutAdded()
+      }
     } catch (err) {
       setSubmitError(err.message || 'Failed to submit workout.')
     } finally {

@@ -47,3 +47,23 @@ export async function createExerciseSet(exerciseSet) {
 
   return response.json()
 }
+
+export async function getWorkoutHistory() {
+  const response = await fetch(`${API_BASE_URL}/workout-logs/history`)
+
+  if (!response.ok) {
+    if (response.status === 404) {
+      const fallbackResponse = await fetch(`${API_BASE_URL}/exercise-sets`)
+      if (fallbackResponse.ok) {
+        return fallbackResponse.json()
+      }
+    }
+    throw new Error(
+      `Failed to fetch workout history: ${response.status} ${response.statusText}`,
+    )
+  }
+
+  return response.json()
+}
+
+export const getWorkoutLogs = getWorkoutHistory
