@@ -2,6 +2,11 @@ package com.gymtracker.repository;
 
 import com.gymtracker.model.ExerciseSet;
 import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.List;
 
 public interface ExerciseSetRepository extends JpaRepository<ExerciseSet, Long> {
+
+    // Retrieve ExerciseSet records for a given exercise ordered by workout date
+    List<ExerciseSet> findByWorkoutLogExerciseIdOrderByWorkoutLogWorkoutDateAsc(Long exerciseId);
+
 }

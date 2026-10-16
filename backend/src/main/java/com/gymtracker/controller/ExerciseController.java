@@ -2,6 +2,8 @@ package com.gymtracker.controller;
 
 import com.gymtracker.model.Exercise;
 import com.gymtracker.service.ExerciseService;
+import com.gymtracker.service.ExerciseSetService;
+import com.gymtracker.dto.ExerciseProgressDto;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,9 +22,11 @@ import java.util.Optional;
 public class ExerciseController {
 
     private final ExerciseService exerciseService;
+    private final ExerciseSetService exerciseSetService;
 
-    public ExerciseController(ExerciseService exerciseService) {
+    public ExerciseController(ExerciseService exerciseService, ExerciseSetService exerciseSetService) {
         this.exerciseService = exerciseService;
+        this.exerciseSetService = exerciseSetService;
     }
 
     @GetMapping
@@ -56,5 +60,11 @@ public class ExerciseController {
             return ResponseEntity.noContent().build();
         }
         return ResponseEntity.notFound().build();
+    }
+
+    @GetMapping("/{id}/progress")
+    public ResponseEntity<List<ExerciseProgressDto>> getExerciseProgress(@PathVariable("id") Long exerciseId) {
+        List<ExerciseProgressDto> progress = exerciseSetService.getProgressByExerciseId(exerciseId);
+        return ResponseEntity.ok(progress);
     }
 }
