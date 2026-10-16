@@ -9,7 +9,8 @@ import NutritionForm from './components/NutritionForm'
 import NutritionHistory from './components/NutritionHistory'
 import Dashboard from './components/Dashboard'
 import { getExercises } from './services/api'
-import './App.css'
+import './App.css';
+import ExerciseProgressChart from './components/ExerciseProgressChart';
 
 function App() {
   const [exercises, setExercises] = useState([])
@@ -18,7 +19,9 @@ function App() {
   const [workoutRefreshKey, setWorkoutRefreshKey] = useState(0)
   const [weightRefreshKey, setWeightRefreshKey] = useState(0)
   const [nutritionRefreshKey, setNutritionRefreshKey] = useState(0)
-  const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0)
+  const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
+  const [selectedExerciseId, setSelectedExerciseId] = useState(null);
+  const [showChart, setShowChart] = useState(false);
 
   useEffect(() => {
     async function loadExercises() {
@@ -99,12 +102,19 @@ function App() {
                 <li key={exercise.id} className="exercise-item">
                   <span className="exercise-name">{exercise.name}</span>
                   <span className="exercise-muscle">{exercise.muscleGroup}</span>
+                  <button className="progress-button" onClick={() => { setSelectedExerciseId(exercise.id); setShowChart(true); }}>Progress</button>
                 </li>
               ))}
             </ul>
           )
         )}
       </section>
+      {showChart && selectedExerciseId && (
+        <div className="chart-modal" style={{ marginTop: '24px' }}>
+          <button className="close-button" onClick={() => setShowChart(false)}>Close</button>
+          <ExerciseProgressChart exerciseId={selectedExerciseId} />
+        </div>
+      )}
     </div>
   )
 }

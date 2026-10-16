@@ -129,3 +129,14 @@ export async function getNutritionLogs() {
 
   return response.json()
 }
+
+// Fetch progress points for a specific exercise
+export async function getExerciseProgress(exerciseId) {
+  const response = await fetch(`${API_BASE_URL}/exercises/${exerciseId}/progress`)
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch exercise progress: ${response.status} ${response.statusText}`)
+  }
+
+  return response.json()
+}
