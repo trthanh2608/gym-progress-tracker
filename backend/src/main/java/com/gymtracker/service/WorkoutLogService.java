@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Comparator;
 
 @Service
 public class WorkoutLogService {
@@ -104,6 +105,10 @@ public class WorkoutLogService {
     public List<WorkoutResponse> getWorkoutHistory() {
         return exerciseSetRepository.findAll().stream()
                 .map(set -> new WorkoutResponse(set.getWorkoutLog(), set))
+                .sorted(Comparator.comparing(
+                        (WorkoutResponse wr) -> wr.getWorkoutDate(),
+                        Comparator.nullsLast(Comparator.naturalOrder())
+                ).reversed())
                 .toList();
     }
 
