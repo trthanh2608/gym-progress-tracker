@@ -140,3 +140,30 @@ export async function getExerciseProgress(exerciseId) {
 
   return response.json()
 }
+export async function updateExerciseSet(setId, exerciseSet) {
+  const response = await fetch(`${API_BASE_URL}/exercise-sets/${setId}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(exerciseSet),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Failed to update exercise set: ${response.status} ${response.statusText}`)
+  }
+  return response.json()
+}
+
+// Delete a single exercise set (DELETE /api/exercise-sets/{id})
+export async function deleteExerciseSet(setId) {
+  const response = await fetch(`${API_BASE_URL}/exercise-sets/${setId}`, {
+    method: 'DELETE',
+  })
+
+  if (!response.ok) {
+    throw new Error(`Failed to delete exercise set: ${response.status} ${response.statusText}`)
+  }
+  // DELETE returns no body (204 No Content)
+
+}

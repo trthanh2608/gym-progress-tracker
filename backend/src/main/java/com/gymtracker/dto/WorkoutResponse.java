@@ -19,6 +19,7 @@ public class WorkoutResponse {
     private WorkoutLog workoutLog;
     private List<ExerciseSet> sets;
     private Integer setNumber;
+    private Long exerciseSetId;
     private Double weight;
     private Integer reps;
 
@@ -38,6 +39,8 @@ public class WorkoutResponse {
             if (this.id == null) {
                 this.id = exerciseSet.getId();
             }
+            // Save the unique ID of this exercise set so the frontend can edit/delete it
+            this.exerciseSetId = exerciseSet.getId();
             this.setNumber = exerciseSet.getSetNumber();
             this.weight = exerciseSet.getWeight();
             this.reps = exerciseSet.getReps();
@@ -127,5 +130,12 @@ public class WorkoutResponse {
 
     public void setReps(Integer reps) {
         this.reps = reps;
+    }
+
+    /**
+     * Returns the ID of the ExerciseSet (unique per set). May be null if no set was provided.
+     */
+    public Long getExerciseSetId() {
+        return exerciseSetId;
     }
 }
