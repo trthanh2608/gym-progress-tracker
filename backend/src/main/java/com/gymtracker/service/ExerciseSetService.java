@@ -1,6 +1,7 @@
 package com.gymtracker.service;
 
 import com.gymtracker.dto.ExerciseProgressDto;
+import com.gymtracker.exception.BadRequestException;
 import com.gymtracker.model.ExerciseSet;
 import com.gymtracker.repository.ExerciseSetRepository;
 import org.springframework.stereotype.Service;
@@ -33,8 +34,30 @@ public class ExerciseSetService {
     public Optional<ExerciseSet> updateExerciseSet(Long id, ExerciseSet updatedExerciseSet) {
         Optional<ExerciseSet> optionalExerciseSet = exerciseSetRepository.findById(id);
         if (optionalExerciseSet.isPresent()) {
+            if (updatedExerciseSet == null) {
+                throw new BadRequestException("Request body cannot be null");
+            }
+            if (updatedExerciseSet.getWeight() == null) {
+                throw new BadRequestException("Weight is required");
+            }
+            if (!Double.isFinite(updatedExerciseSet.getWeight()) || updatedExerciseSet.getWeight() < 0) {
+                throw new BadRequestException("Weight must be a finite number greater than or equal to 0");
+            }
+            if (updatedExerciseSet.getReps() == null) {
+                throw new BadRequestException("Reps is required");
+            }
+            if (updatedExerciseSet.getReps() <= 0) {
+                throw new BadRequestException("Reps must be greater than 0");
+            }
+            if (updatedExerciseSet.getSetNumber() == null) {
+                throw new BadRequestException("Set number is required");
+            }
+            if (updatedExerciseSet.getSetNumber() <= 0) {
+                throw new BadRequestException("Set number must be greater than 0");
+            }
+
             ExerciseSet existingExerciseSet = optionalExerciseSet.get();
-            existingExerciseSet.setWorkoutLog(updatedExerciseSet.getWorkoutLog());
+            // Keep the original workout even when the frontend includes workoutLog in its payload.
             existingExerciseSet.setSetNumber(updatedExerciseSet.getSetNumber());
             existingExerciseSet.setWeight(updatedExerciseSet.getWeight());
             existingExerciseSet.setReps(updatedExerciseSet.getReps());
