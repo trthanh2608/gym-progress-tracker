@@ -27,6 +27,19 @@
 			<artifactId>spring-boot-starter-web</artifactId>
 		</dependency>
 
+		<!-- Standard request validation, including email format checks -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
+
+		<!-- Password hashing only; no authentication filters. Pin a patched crypto release. -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-crypto</artifactId>
+			<version>6.5.11</version>
+		</dependency>
+
 		<!-- Spring Data JPA for Object-Relational Mapping & Database Operations -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
