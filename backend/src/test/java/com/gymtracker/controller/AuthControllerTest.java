@@ -1,5 +1,7 @@
 package com.gymtracker.controller;
 
+import com.gymtracker.config.SecurityConfig;
+import com.gymtracker.security.LoginAuthenticationProvider;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gymtracker.config.PasswordConfig;
@@ -30,6 +32,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -39,7 +42,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "logging.level.com.gymtracker=OFF",
         "spring.main.banner-mode=off"
 })
-@Import({RegistrationService.class, PasswordConfig.class, GlobalExceptionHandler.class})
+@Import({RegistrationService.class, PasswordConfig.class, GlobalExceptionHandler.class,
+        SecurityConfig.class, LoginAuthenticationProvider.class})
 class AuthControllerTest {
 
     @Autowired
@@ -68,7 +72,7 @@ class AuthControllerTest {
     @Test
     void register_success_returnsCreatedWithOnlyPublicFieldsAndSavesHash() throws Exception {
         String password = "Example8!";
-        byte[] responseBytes = mockMvc.perform(post("/api/auth/register")
+        byte[] responseBytes = mockMvc.perform(post("/api/auth/register").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registrationJson("student", "STUDENT@EXAMPLE.COM", password)))
                 .andExpect(status().isCreated())
@@ -138,7 +142,7 @@ class AuthControllerTest {
                 .put("email", "student@example.com")
                 .set("password", objectMapper.createObjectNode().put("value", "Synthetic-only-input")));
 
-        byte[] responseBytes = mockMvc.perform(post("/api/auth/register")
+        byte[] responseBytes = mockMvc.perform(post("/api/auth/register").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(request))
                 .andExpect(status().isBadRequest())
@@ -167,7 +171,7 @@ class AuthControllerTest {
     }
 
     private void assertRejected(byte[] request, int expectedStatus) throws Exception {
-        byte[] responseBytes = mockMvc.perform(post("/api/auth/register")
+        byte[] responseBytes = mockMvc.perform(post("/api/auth/register").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(request))
                 .andExpect(status().is(expectedStatus))

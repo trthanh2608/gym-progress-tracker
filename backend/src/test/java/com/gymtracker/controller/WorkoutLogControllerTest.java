@@ -1,5 +1,7 @@
 package com.gymtracker.controller;
 
+import com.gymtracker.config.SecurityConfig;
+import com.gymtracker.security.LoginAuthenticationProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gymtracker.dto.WorkoutLogRequest;
 import com.gymtracker.dto.WorkoutResponse;
@@ -26,6 +28,7 @@ import java.util.Optional;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -34,8 +37,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(WorkoutLogController.class)
-@Import(GlobalExceptionHandler.class)
+@Import({GlobalExceptionHandler.class, SecurityConfig.class})
 class WorkoutLogControllerTest {
+
+    @MockBean
+    private LoginAuthenticationProvider loginAuthenticationProvider;
 
     @Autowired
     private MockMvc mockMvc;
@@ -59,7 +65,7 @@ class WorkoutLogControllerTest {
 
         WorkoutLogRequest request = new WorkoutLogRequest(2L, date, 100.0, 5);
 
-        mockMvc.perform(post("/api/workout-logs")
+        mockMvc.perform(post("/api/workout-logs").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -79,7 +85,7 @@ class WorkoutLogControllerTest {
 
         WorkoutLogRequest request = new WorkoutLogRequest(2L, LocalDate.of(2026, 10, 10), 100.0, 5);
 
-        mockMvc.perform(post("/api/workout-logs")
+        mockMvc.perform(post("/api/workout-logs").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound())
@@ -93,7 +99,7 @@ class WorkoutLogControllerTest {
 
         WorkoutLogRequest request = new WorkoutLogRequest(2L, LocalDate.of(2026, 10, 10), 100.0, 5);
 
-        mockMvc.perform(post("/api/workout-logs")
+        mockMvc.perform(post("/api/workout-logs").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound())
@@ -107,7 +113,7 @@ class WorkoutLogControllerTest {
 
         WorkoutLogRequest request = new WorkoutLogRequest(null, LocalDate.of(2026, 10, 10), 100.0, 5);
 
-        mockMvc.perform(post("/api/workout-logs")
+        mockMvc.perform(post("/api/workout-logs").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
@@ -137,7 +143,7 @@ class WorkoutLogControllerTest {
         WorkoutLog workoutLog = new WorkoutLog(100L, null, null, LocalDate.now());
         when(workoutLogService.updateWorkoutLog(eq(100L), any(WorkoutLog.class))).thenReturn(Optional.of(workoutLog));
 
-        mockMvc.perform(put("/api/workout-logs/100")
+        mockMvc.perform(put("/api/workout-logs/100").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(workoutLog)))
                 .andExpect(status().isOk())
@@ -148,7 +154,7 @@ class WorkoutLogControllerTest {
     void deleteWorkoutLog_returnsNoContent() throws Exception {
         when(workoutLogService.deleteWorkoutLog(100L)).thenReturn(true);
 
-        mockMvc.perform(delete("/api/workout-logs/100"))
+        mockMvc.perform(delete("/api/workout-logs/100").with(csrf()))
                 .andExpect(status().isNoContent());
     }
 

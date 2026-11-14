@@ -1,7 +1,26 @@
 const API_BASE_URL = 'http://localhost:8080/api'
 
+// Cookies stay in the browser's cookie jar. Fetch a fresh CSRF token for every write,
+// so login/logout token rotation and session expiry cannot leave a cached token behind.
+async function apiFetch(url, options = {}) {
+  const method = (options.method || 'GET').toUpperCase()
+  const headers = new Headers(options.headers)
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrfResponse = await fetch(`${API_BASE_URL}/auth/csrf`, {
+      credentials: 'include',
+      cache: 'no-store',
+    })
+    if (!csrfResponse.ok) {
+      throw new Error('Unable to retrieve the security token. Please try again.')
+    }
+    const csrf = await csrfResponse.json()
+    headers.set(csrf.headerName, csrf.token)
+  }
+  return fetch(url, { ...options, headers, credentials: 'include' })
+}
+
 export async function getExercises() {
-  const response = await fetch(`${API_BASE_URL}/exercises`)
+  const response = await apiFetch(`${API_BASE_URL}/exercises`)
 
   if (!response.ok) {
     throw new Error(
@@ -13,7 +32,7 @@ export async function getExercises() {
 }
 
 export async function createWorkoutLog(workoutLog) {
-  const response = await fetch(`${API_BASE_URL}/workout-logs`, {
+  const response = await apiFetch(`${API_BASE_URL}/workout-logs`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -31,7 +50,7 @@ export async function createWorkoutLog(workoutLog) {
 }
 
 export async function createExerciseSet(exerciseSet) {
-  const response = await fetch(`${API_BASE_URL}/exercise-sets`, {
+  const response = await apiFetch(`${API_BASE_URL}/exercise-sets`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -49,11 +68,11 @@ export async function createExerciseSet(exerciseSet) {
 }
 
 export async function getWorkoutHistory() {
-  const response = await fetch(`${API_BASE_URL}/workout-logs/history`)
+  const response = await apiFetch(`${API_BASE_URL}/workout-logs/history`)
 
   if (!response.ok) {
     if (response.status === 404) {
-      const fallbackResponse = await fetch(`${API_BASE_URL}/exercise-sets`)
+      const fallbackResponse = await apiFetch(`${API_BASE_URL}/exercise-sets`)
       if (fallbackResponse.ok) {
         return fallbackResponse.json()
       }
@@ -69,7 +88,7 @@ export async function getWorkoutHistory() {
 export const getWorkoutLogs = getWorkoutHistory
 
 export async function getBodyWeightLogs() {
-  const response = await fetch(`${API_BASE_URL}/body-weight-logs`)
+  const response = await apiFetch(`${API_BASE_URL}/body-weight-logs`)
 
   if (!response.ok) {
     throw new Error(
@@ -81,7 +100,7 @@ export async function getBodyWeightLogs() {
 }
 
 export async function createBodyWeightLog(bodyWeightLog) {
-  const response = await fetch(`${API_BASE_URL}/body-weight-logs`, {
+  const response = await apiFetch(`${API_BASE_URL}/body-weight-logs`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -105,7 +124,7 @@ export async function createBodyWeightLog(bodyWeightLog) {
   return response.json()
 }
 export async function createNutritionLog(nutritionLog) {
-  const response = await fetch(`${API_BASE_URL}/nutrition-logs`, {
+  const response = await apiFetch(`${API_BASE_URL}/nutrition-logs`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -121,7 +140,7 @@ export async function createNutritionLog(nutritionLog) {
 }
 
 export async function getNutritionLogs() {
-  const response = await fetch(`${API_BASE_URL}/nutrition-logs`)
+  const response = await apiFetch(`${API_BASE_URL}/nutrition-logs`)
 
   if (!response.ok) {
     throw new Error(`Failed to fetch nutrition logs: ${response.status} ${response.statusText}`)
@@ -132,7 +151,7 @@ export async function getNutritionLogs() {
 
 // Fetch progress points for a specific exercise
 export async function getExerciseProgress(exerciseId) {
-  const response = await fetch(`${API_BASE_URL}/exercises/${exerciseId}/progress`)
+  const response = await apiFetch(`${API_BASE_URL}/exercises/${exerciseId}/progress`)
 
   if (!response.ok) {
     throw new Error(`Failed to fetch exercise progress: ${response.status} ${response.statusText}`)
@@ -141,7 +160,7 @@ export async function getExerciseProgress(exerciseId) {
   return response.json()
 }
 export async function updateExerciseSet(setId, exerciseSet) {
-  const response = await fetch(`${API_BASE_URL}/exercise-sets/${setId}`, {
+  const response = await apiFetch(`${API_BASE_URL}/exercise-sets/${setId}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -157,7 +176,7 @@ export async function updateExerciseSet(setId, exerciseSet) {
 
 // Delete a single exercise set (DELETE /api/exercise-sets/{id})
 export async function deleteExerciseSet(setId) {
-  const response = await fetch(`${API_BASE_URL}/exercise-sets/${setId}`, {
+  const response = await apiFetch(`${API_BASE_URL}/exercise-sets/${setId}`, {
     method: 'DELETE',
   })
 

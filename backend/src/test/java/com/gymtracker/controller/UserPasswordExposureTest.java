@@ -1,5 +1,7 @@
 package com.gymtracker.controller;
 
+import com.gymtracker.config.SecurityConfig;
+import com.gymtracker.security.LoginAuthenticationProvider;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gymtracker.dto.WorkoutLogRequest;
@@ -23,6 +25,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -39,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -54,7 +58,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "logging.level.com.gymtracker=OFF",
         "spring.main.banner-mode=off"
 })
+@Import(SecurityConfig.class)
 class UserPasswordExposureTest {
+
+    @MockBean
+    private LoginAuthenticationProvider loginAuthenticationProvider;
 
     @Autowired
     private MockMvc mockMvc;
@@ -126,7 +134,7 @@ class UserPasswordExposureTest {
     @MethodSource("userResponseEndpoints")
     void apiResponses_omitPasswordsAtEveryDepth(String method, String path, int expectedStatus)
             throws Exception {
-        MockHttpServletRequestBuilder apiRequest = request(HttpMethod.valueOf(method), path);
+        MockHttpServletRequestBuilder apiRequest = request(HttpMethod.valueOf(method), path).with(csrf());
         if (!"GET".equals(method)) {
             apiRequest.contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsBytes(requestBody(method, path)));

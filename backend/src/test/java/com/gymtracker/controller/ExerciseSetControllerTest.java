@@ -1,5 +1,7 @@
 package com.gymtracker.controller;
 
+import com.gymtracker.config.SecurityConfig;
+import com.gymtracker.security.LoginAuthenticationProvider;
 import com.gymtracker.exception.GlobalExceptionHandler;
 import com.gymtracker.model.ExerciseSet;
 import com.gymtracker.model.WorkoutLog;
@@ -23,13 +25,17 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(ExerciseSetController.class)
-@Import({ExerciseSetService.class, GlobalExceptionHandler.class})
+@Import({ExerciseSetService.class, GlobalExceptionHandler.class, SecurityConfig.class})
 class ExerciseSetControllerTest {
+
+    @MockBean
+    private LoginAuthenticationProvider loginAuthenticationProvider;
 
     @Autowired
     private MockMvc mockMvc;
@@ -51,7 +57,7 @@ class ExerciseSetControllerTest {
         when(exerciseSetRepository.findById(50L)).thenReturn(Optional.of(existingSet));
         when(exerciseSetRepository.save(existingSet)).thenReturn(existingSet);
 
-        mockMvc.perform(put("/api/exercise-sets/50")
+        mockMvc.perform(put("/api/exercise-sets/50").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(requestBody))
                 .andExpect(status().isOk())
@@ -80,7 +86,7 @@ class ExerciseSetControllerTest {
         when(exerciseSetRepository.findById(50L))
                 .thenReturn(Optional.of(new ExerciseSet(null, 1, 20.0, 10)));
 
-        mockMvc.perform(put("/api/exercise-sets/50")
+        mockMvc.perform(put("/api/exercise-sets/50").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(requestBody))
                 .andExpect(status().isBadRequest())
@@ -94,7 +100,7 @@ class ExerciseSetControllerTest {
     void updateExerciseSet_nonexistentSet_returnsNotFoundWithoutSaving() throws Exception {
         when(exerciseSetRepository.findById(404L)).thenReturn(Optional.empty());
 
-        mockMvc.perform(put("/api/exercise-sets/404")
+        mockMvc.perform(put("/api/exercise-sets/404").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"weight\":23.5,\"reps\":8,\"setNumber\":2}"))
                 .andExpect(status().isNotFound());

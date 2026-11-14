@@ -1,0 +1,199 @@
+# Task 2.2.2: session authentication
+
+Login is implemented with Spring Security and server-side HTTP sessions. No JWT, database migration, ownership enforcement, or login/register forms were added. Existing registration still hashes new passwords with BCrypt.
+
+## Endpoints
+
+| Method and path | Result | Authentication / CSRF |
+| --- | --- | --- |
+| `GET /api/auth/csrf` | `200`, `{ "headerName": "X-CSRF-TOKEN", "token": "..." }` | Public; creates a session when needed |
+| `POST /api/auth/register` | Existing `201` registration response | Public; CSRF required |
+| `POST /api/auth/login` | `200`, `{ "id": 42, "username": "gymstudent", "email": "student@example.com" }` | Public; CSRF required |
+| `GET /api/auth/me` | `200`, same public user fields, or `401` | Authenticated session required |
+| `POST /api/auth/logout` | `204`, empty body | CSRF required; also safe to call for an anonymous session |
+
+Login accepts:
+
+```json
+{
+  "username": "gymstudent",
+  "password": "DemoPassphrase!2026"
+}
+```
+
+With a valid CSRF token, invalid/missing fields or malformed JSON return `400`. A missing username in the database or a wrong password both return `401` with `Invalid username or password`. Missing/invalid CSRF returns `403` before input validation or password verification. DTOs and error responses never contain passwords or hashes.
+
+## How authentication works
+
+1. The login DTO strips spaces around the username, just like registration. `findByUsernameIgnoreCase` preserves registration's case-insensitive username policy. Passwords are never trimmed or converted to lowercase. Login enforces the same BCrypt 72 UTF-8 byte limit.
+2. `AuthenticationManager` calls `LoginAuthenticationProvider`, which loads the user and calls `PasswordEncoder.matches(rawPassword, storedHash)`. No plaintext fallback exists. A dummy BCrypt check is performed for missing users and unsupported legacy password values, reducing obvious timing differences. This is not a guarantee against all timing-based account discovery.
+3. Successful verification creates a Spring Security authentication token with a `SessionUser` principal containing only ID, username, and email. Credentials are erased; the JPA `User` and its hash are never stored in the session.
+4. The controller calls the session authentication strategy to change the session ID (fixation protection) and clear the pre-login CSRF token. It then explicitly saves a fresh `SecurityContext` through `HttpSessionSecurityContextRepository`.
+5. The servlet container issues a `JSESSIONID` cookie. The browser sends it on later requests; Spring Security loads the saved context from the server's session. Knowing a user ID in a JSON body does not establish authentication. `/me` reads the session principal without accepting a user ID from the caller. Its details are a snapshot taken at login.
+6. Spring Security's `LogoutFilter` handles `/api/auth/logout`, invalidates the session, clears authentication and CSRF state, and deletes the cookie. Replaying the old cookie can no longer authenticate.
+
+Sessions expire after 30 minutes of inactivity. They live in this application's server memory and disappear on restart. Multiple server instances would need a shared session store in a future deployment task.
+
+This follows Spring Security's requirements for [explicit context persistence and session strategies](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/session-management.html).
+
+## Cookies, CSRF, and localhost
+
+The session cookie defaults to `Secure; HttpOnly; SameSite=Lax`. Cookie tracking is enabled; session IDs are not put into URLs. `HttpOnly` prevents JavaScript from reading the session cookie. `Secure` requires HTTPS except for supported browsers' localhost development exception. Outside local development, use HTTPS for both frontend and backend. See [browser cookie behavior](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie).
+
+CSRF stops another site from using a browser's automatically attached cookies to perform unwanted writes. It is enabled for **all** unsafe methods, including anonymous registration/login and the existing data APIs. The client must first request `/csrf`, keep the matching session cookie, and submit the returned token in the returned header. The token is stored server-side in the session; the endpoint exposes Spring Security's masked token with its default BREACH protection. Responses have cache prevention headers. Tokens should be kept only in memory.
+
+Request a fresh token after login and logout. Login changes the session ID and clears the old token; logout destroys the session. An expired session also requires a new token. The frontend API helper obtains a token before every write so it does not retain stale tokens. See [Spring Security CSRF guidance](https://docs.spring.io/spring-security/reference/6.5/servlet/exploits/csrf.html).
+
+CORS permits credentials only from `http://localhost:5173`, with explicit methods and headers including `X-CSRF-TOKEN`. Keep both applications on `localhost`; do not mix it with `127.0.0.1`. Never store passwords or session IDs in localStorage. CORS controls browser access; it is not authorization.
+
+### Postman cookie compatibility
+
+Postman's cookie jar [sends Secure cookies only over HTTPS](https://learning.postman.com/docs/use/send-requests/response-data/cookies/). Its behavior differs from browsers that permit Secure cookies on HTTP localhost. Use an HTTPS backend when testing the default Secure configuration in Postman.
+
+For **local HTTP development only**, you can temporarily override the cookie flag when starting the backend (PowerShell, from `backend`):
+
+```powershell
+mvn spring-boot:run '-Dspring-boot.run.arguments=--server.address=127.0.0.1 --server.servlet.session.cookie.secure=false'
+```
+
+This binds the backend to loopback and permits Postman's cookie jar at `http://localhost:8080`. `HttpOnly`, `SameSite=Lax`, session rotation, and CSRF remain enabled. Stop this process to end the override. Do not use this override on a shared or deployed server. A browser that rejects Secure cookies on HTTP localhost needs the same local override or local HTTPS. The checked-in configuration always defaults to Secure cookies.
+
+## Postman walkthrough
+
+Use the desktop app or desktop agent for localhost requests. Set Authorization to **No Auth**, enable the cookie jar, and use one host throughout. Let Postman manage `JSESSIONID`; do not hand-copy a fixed cookie across requests, since login rotates it.
+
+1. Set a local collection variable `baseUrl` to `http://localhost:8080` for the local override above (or your HTTPS backend URL). Send `GET {{baseUrl}}/api/auth/csrf`. Expect `200` and a cookie. In the request's **Scripts → Post-response** tab, save the token:
+
+   ```javascript
+   const csrf = pm.response.json();
+   pm.collectionVariables.set("csrfHeader", csrf.headerName);
+   pm.collectionVariables.set("csrfToken", csrf.token);
+   ```
+
+2. If you need a BCrypt test account, send `POST {{baseUrl}}/api/auth/register`, with Body → raw → JSON:
+
+   ```json
+   {
+     "username": "gymstudent",
+     "email": "gymstudent@example.com",
+     "password": "DemoPassphrase!2026"
+   }
+   ```
+
+   Set `Content-Type: application/json` and `X-CSRF-TOKEN: {{csrfToken}}` (or use the returned `{{csrfHeader}}` as the header name). Expect `201`. Use an already registered BCrypt account if this username exists. Registration does not log you in. This manual registration intentionally adds an account to the database you are running; automated tests do not.
+
+3. Send `POST {{baseUrl}}/api/auth/login`, with those same headers and the login JSON shown above. Expect `200` with only ID, username, and email. Check Cookies: Postman should have replaced the previous `JSESSIONID`. Do not print credentials in Postman scripts or share saved requests containing real passwords.
+4. Send `GET {{baseUrl}}/api/auth/me` with the same cookie jar. Expect `200` and the logged-in user's details; no CSRF header is needed for GET.
+5. Repeat step 1 **after login** to save a new CSRF token. Send `POST {{baseUrl}}/api/auth/logout` with `X-CSRF-TOKEN: {{csrfToken}}`, the same cookie jar, and no body. Expect `204`.
+6. Repeat `GET /api/auth/me`. Expect `401`. The previous session is invalid even if an old cookie is replayed.
+7. To test errors, get a fresh CSRF token and try a wrong password and an unknown username: both give the same `401`. `{}` or malformed JSON with valid CSRF gives `400`. Omitting/changing the CSRF header on login, registration, logout, or another write gives `403`.
+
+If every POST returns `403`, first check that the request actually includes the session cookie, then fetch a new CSRF token in that same cookie jar. A token from another session will not work.
+
+## React request examples (no forms added)
+
+The existing `frontend/src/services/api.js` now sends `credentials: 'include'` on reads/writes and retrieves CSRF before writes. All existing workout, exercise set, nutrition, and body-weight functions retain their signatures and payloads.
+
+For future login UI code, the same browser flow is:
+
+```javascript
+const base = 'http://localhost:8080/api/auth';
+
+async function authPost(path, body) {
+  const tokenResponse = await fetch(`${base}/csrf`, {
+    credentials: 'include', cache: 'no-store',
+  });
+  if (!tokenResponse.ok) throw new Error('Could not retrieve CSRF token');
+  const csrf = await tokenResponse.json();
+  return fetch(`${base}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      [csrf.headerName]: csrf.token,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+// Obtain username/password from a future form; do not persist them.
+const loginResponse = await authPost('/login', { username, password });
+if (!loginResponse.ok) throw new Error('Login failed');
+const meResponse = await fetch(`${base}/me`, { credentials: 'include' });
+if (!meResponse.ok) throw new Error('Session is not authenticated');
+const logoutResponse = await authPost('/logout'); // fetches a fresh token
+if (!logoutResponse.ok) throw new Error('Logout failed');
+```
+
+## Files and dependencies
+
+Created:
+
+- `config/SecurityConfig.java`: security filters, authentication manager, session context storage/rotation, CSRF, JSON 401/403, logout.
+- `security/LoginAuthenticationProvider.java`: BCrypt credential verification and generic failures.
+- `security/SessionUser.java`: credential-free session principal.
+- `dto/LoginRequest.java`, `dto/CurrentUserResponse.java`, `dto/CsrfResponse.java`: validated inputs and explicit public outputs.
+- `controller/SessionAuthenticationTest.java`, `controller/HttpSessionIntegrationTest.java` under `src/test/java/com/gymtracker`: MockMvc session/CSRF coverage and real HTTP cookie/replay coverage.
+- This guide.
+
+Modified:
+
+- `pom.xml`: replaces the crypto-only dependency with `spring-boot-starter-security`, adds `spring-security-test`, and sets `spring-security.version=6.5.11` so **all** Security modules match the already pinned patched crypto version. No mixed 6.3/6.5 Security modules; Java 17 and Spring Boot 3.3.0 remain unchanged. This uses Spring's documented [Boot dependency override](https://docs.spring.io/spring-security/reference/6.5/getting-spring-security.html) and is verified by compilation, MVC tests, and a real embedded server test.
+- `config/CorsConfig.java`: credentialed CORS runs in the security filter chain, including preflight requests.
+- `controller/AuthController.java`: adds login, `/me`, and CSRF; retains registration.
+- `repository/UserRepository.java`: case-insensitive username lookup.
+- `exception/GlobalExceptionHandler.java`: generic 401 credentials errors and validation errors without rejected values.
+- `src/main/resources/application.yml`: secure session cookie defaults, timeout, cookie-only tracking, and web logging restricted to ERROR so validation/parser messages cannot log rejected credentials. Do not enable request-body or parameter logging for authentication endpoints.
+- Existing `AuthControllerTest`, `WorkoutLogControllerTest`, `ExerciseSetControllerTest`, `BodyWeightLogControllerTest`, `UserPasswordExposureTest`: run with the security chain and send CSRF on writes.
+- `frontend/src/services/api.js`: credentialed fetches and CSRF requests for existing API calls; no UI changes.
+
+`User`, `RegistrationService`, `RegistrationRequest`, `RegistrationResponse`, and `PasswordConfig` were reviewed and retain their existing behavior. No schema or database records were changed during implementation or verification.
+
+## Tests and verification
+
+From `backend`:
+
+```powershell
+mvn '-Dtest=AuthControllerTest,SessionAuthenticationTest,HttpSessionIntegrationTest' test
+mvn test
+mvn -DskipTests compile
+```
+
+From the repository root:
+
+```powershell
+git diff --check
+```
+
+From `frontend`, run `npm run build` and `npm run lint` after API helper changes.
+
+All automated tests use mocked repositories/services or in-memory objects. The real HTTP test explicitly excludes datasource/JPA auto-configuration, so it cannot connect to MySQL. It verifies actual `Secure`, `HttpOnly`, and `SameSite` cookie flags, session rotation, rejection of the old CSRF token, and rejection of a logged-out cookie. MockMvc tests cover BCrypt login, generic credential errors, legacy rejection without writes, malformed/missing/oversized input, credential-free responses and session principals, safe logs, `/me`, logout, CSRF, credentialed CORS, and registration-to-login compatibility. Existing regression tests exercise public data APIs with CSRF enabled.
+
+Verification results for this implementation:
+
+- Focused authentication/registration tests: **37 passed**.
+- Full backend suite: **147 passed**, zero failures/errors/skips.
+- Maven compile: passed, targeting Java 17. The available Maven runtime was Microsoft JDK 21.0.9; a Java 17 runtime was not used for these tests.
+- Frontend production build and ESLint: passed.
+- `git diff --check`: passed.
+
+In this sandbox Maven used `-Dmaven.repo.local=D:\gym-progress-tracker\backend\target\maven-repository` to keep its writable dependency cache inside the ignored build directory. This does not change project dependencies or your normal Maven setup.
+
+## Remaining security work and next task
+
+**Task 2.3 is still required before exposing real user data.** These existing API families remain publicly accessible, including their currently supported reads and writes:
+
+| API family | Current exposure |
+| --- | --- |
+| `/api/users/**` | Public user listing and detail lookup (email included; password excluded) |
+| `/api/workout-logs/**` | Public workouts, history, updates, and deletes |
+| `/api/exercises/**` | Public exercise CRUD and progress |
+| `/api/exercise-sets/**` | Public exercise set CRUD |
+| `/api/nutrition-logs/**` | Public nutrition CRUD |
+| `/api/body-weight-logs/**` | Public body-weight CRUD |
+
+Write methods require CSRF, but anyone can obtain an anonymous session/token. CSRF does **not** stop anonymous clients from accessing or changing other users' data. Some services still select the pre-existing demo user; ownership must be derived from `SessionUser.id()` instead of request IDs or a hardcoded user. Only `/api/auth/me` currently requires authentication; other routes preserve the previous public authorization behavior.
+
+Next, enforce login and ownership across these APIs, restrict user directory access, and add cross-user denial tests. Then implement frontend auth state/forms, account reset/verification, rate limiting or other brute-force controls, and deployment hardening. Existing Boot/Framework/Tomcat dependencies also need a separately tested update to a currently supported patch baseline; this task preserves the requested stack rather than performing a broad upgrade.
+
+Legacy plaintext accounts intentionally cannot log in. Do not dump their stored values, try plaintext fallback, or bulk overwrite records. A future reset flow should verify account ownership through a trusted channel, issue a short-lived single-use reset token, accept a new password, hash it with BCrypt, and revoke the user's active sessions. An authorized, audited migration/reset tool can be designed separately. No legacy records were read or rewritten here.
