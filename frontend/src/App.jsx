@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Header from './components/Header'
 import DashboardCard from './components/DashboardCard'
 import WorkoutForm from './components/WorkoutForm'
@@ -8,11 +8,14 @@ import BodyWeightHistory from './components/BodyWeightHistory'
 import NutritionForm from './components/NutritionForm'
 import NutritionHistory from './components/NutritionHistory'
 import Dashboard from './components/Dashboard'
-import { getExercises } from './services/api'
+import Login from './components/Login'
+import Register from './components/Register'
+import { getCurrentUser, getExercises, logout } from './services/api'
 import './App.css';
 import ExerciseProgressChart from './components/ExerciseProgressChart';
 
-function App() {
+// Keeping tracker state inside this component means logout unmounts all loaded data.
+function Tracker({ user, onLogout, loggingOut, logoutError }) {
   const [exercises, setExercises] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -55,7 +58,7 @@ function App() {
 
   return (
     <div className="app-container">
-      <Header />
+      <Header user={user} onLogout={onLogout} loggingOut={loggingOut} logoutError={logoutError} />
 
 <Dashboard refreshKey={dashboardRefreshKey} />
 
@@ -114,6 +117,98 @@ function App() {
           <button className="close-button" onClick={() => setShowChart(false)}>Close</button>
           <ExerciseProgressChart exerciseId={selectedExerciseId} />
         </div>
+      )}
+    </div>
+  )
+}
+
+function App() {
+  const [session, setSession] = useState({ status: 'checking', user: null, error: '' })
+  const [sessionCheck, setSessionCheck] = useState(0)
+  const [authView, setAuthView] = useState('login')
+  const [notice, setNotice] = useState('')
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const logoutInFlight = useRef(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+
+    async function restoreSession() {
+      try {
+        const user = await getCurrentUser({ signal: controller.signal })
+        if (active) setSession({ status: user ? 'authenticated' : 'guest', user, error: '' })
+      } catch (err) {
+        if (active && err.name !== 'AbortError') {
+          setSession({ status: 'error', user: null,
+            error: 'Unable to check your session. Make sure the backend is running, then try again.' })
+        }
+      }
+    }
+
+    restoreSession()
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [sessionCheck])
+
+  function handleAuthenticated(user) {
+    setNotice('')
+    setLogoutError('')
+    setSession({ status: 'authenticated', user, error: '' })
+  }
+
+  async function handleLogout() {
+    if (logoutInFlight.current) return
+    logoutInFlight.current = true
+    setLoggingOut(true)
+    setLogoutError('')
+    try {
+      await logout()
+      setAuthView('login')
+      setNotice('You have been logged out.')
+      setSession({ status: 'guest', user: null, error: '' })
+    } catch (err) {
+      setLogoutError(err instanceof TypeError
+        ? 'Cannot reach the server. Please try logging out again.'
+        : err.message || 'Unable to log out. Please try again.')
+    } finally {
+      logoutInFlight.current = false
+      setLoggingOut(false)
+    }
+  }
+
+  if (session.status === 'authenticated') {
+    return <Tracker key={session.user.id} user={session.user} onLogout={handleLogout}
+      loggingOut={loggingOut} logoutError={logoutError} />
+  }
+
+  return (
+    <div className="app-container auth-shell">
+      <Header />
+      {session.status === 'checking' ? (
+        <main className="auth-card" aria-busy="true">
+          <p className="status-message" role="status">Checking your session…</p>
+        </main>
+      ) : session.status === 'error' ? (
+        <main className="auth-card">
+          <h2>Connection unavailable</h2>
+          <p className="error-message" role="alert">{session.error}</p>
+          <button type="button" className="auth-primary" onClick={() => {
+            setSession({ status: 'checking', user: null, error: '' })
+            setSessionCheck((previous) => previous + 1)
+          }}>Try again</button>
+        </main>
+      ) : authView === 'register' ? (
+        <Register onShowLogin={() => setAuthView('login')} onRegistered={() => {
+          setNotice('Account created successfully. Sign in to continue.')
+          setAuthView('login')
+        }} />
+      ) : (
+        <Login onAuthenticated={handleAuthenticated} successMessage={notice}
+          onShowRegister={() => { setNotice(''); setAuthView('register') }} />
       )}
     </div>
   )

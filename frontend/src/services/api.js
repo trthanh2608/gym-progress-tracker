@@ -19,6 +19,62 @@ async function apiFetch(url, options = {}) {
   return fetch(url, { ...options, headers, credentials: 'include' })
 }
 
+// A 401 from /me means there is no session. Other failures must remain visible,
+// rather than being mistaken for a signed-out user or triggering automatic retries.
+export async function getCurrentUser({ signal } = {}) {
+  const response = await apiFetch(`${API_BASE_URL}/auth/me`, { signal, cache: 'no-store' })
+  if (response.status === 401) return null
+  if (!response.ok) throw new Error('Unable to check your session. Please try again.')
+  return response.json()
+}
+
+async function checkAuthResponse(response, fallbackMessage) {
+  if (response.ok) return
+  if (response.status === 403) {
+    throw new Error('Your session could not be verified. Please try again.')
+  }
+  if (response.status === 409) {
+    const body = await response.json().catch(() => null)
+    // Show only known safe messages; never echo arbitrary response/request values.
+    const message = body?.message
+    if (['Username is already in use', 'Email is already in use'].includes(message)) {
+      throw new Error(message)
+    }
+    throw new Error('That username or email is already in use. Please try another.')
+  }
+  if (response.status === 400) {
+    throw new Error('Please check your details and try again.')
+  }
+  throw new Error(fallbackMessage)
+}
+
+export async function login({ username, password }) {
+  const response = await apiFetch(`${API_BASE_URL}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: username.trim(), password }),
+  })
+  if (response.status === 401) throw new Error('Invalid username or password.')
+  await checkAuthResponse(response, 'Unable to sign in right now. Please try again.')
+  // The caller retrieves /me to confirm that the browser retained the session cookie.
+}
+
+export async function register({ username, email, password }) {
+  const response = await apiFetch(`${API_BASE_URL}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: username.trim(), email: email.trim(), password }),
+  })
+  await checkAuthResponse(response, 'Unable to create your account right now. Please try again.')
+  // Registration creates an account, not an authenticated session.
+}
+
+export async function logout() {
+  const response = await apiFetch(`${API_BASE_URL}/auth/logout`, { method: 'POST' })
+  await checkAuthResponse(response, 'Unable to log out. Please try again.')
+  // Do not parse the empty 204 response or cache the old session's CSRF token.
+}
+
 export async function getExercises() {
   const response = await apiFetch(`${API_BASE_URL}/exercises`)
 
