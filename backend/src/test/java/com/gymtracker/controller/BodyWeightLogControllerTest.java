@@ -23,6 +23,7 @@ import java.util.Optional;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static com.gymtracker.security.TestSessionUsers.sessionUser;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -56,7 +57,7 @@ class BodyWeightLogControllerTest {
 
         when(bodyWeightLogService.createBodyWeightLog(any(BodyWeightLog.class))).thenReturn(saved);
 
-        mockMvc.perform(post("/api/body-weight-logs").with(csrf())
+        mockMvc.perform(post("/api/body-weight-logs").with(sessionUser()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(input)))
                 .andExpect(status().isCreated())
@@ -72,7 +73,7 @@ class BodyWeightLogControllerTest {
 
         BodyWeightLog input = new BodyWeightLog(null, LocalDate.of(2026, 10, 10), -5.0);
 
-        mockMvc.perform(post("/api/body-weight-logs").with(csrf())
+        mockMvc.perform(post("/api/body-weight-logs").with(sessionUser()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(input)))
                 .andExpect(status().isBadRequest())
@@ -83,7 +84,7 @@ class BodyWeightLogControllerTest {
     void getAllBodyWeightLogs_returnsOk() throws Exception {
         when(bodyWeightLogService.getAllBodyWeightLogs()).thenReturn(Collections.emptyList());
 
-        mockMvc.perform(get("/api/body-weight-logs"))
+        mockMvc.perform(get("/api/body-weight-logs").with(sessionUser()))
                 .andExpect(status().isOk());
     }
 
@@ -92,7 +93,7 @@ class BodyWeightLogControllerTest {
         BodyWeightLog log = new BodyWeightLog(10L, null, LocalDate.now(), 70.0);
         when(bodyWeightLogService.getBodyWeightLogById(10L)).thenReturn(Optional.of(log));
 
-        mockMvc.perform(get("/api/body-weight-logs/10"))
+        mockMvc.perform(get("/api/body-weight-logs/10").with(sessionUser()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(10));
     }
@@ -102,7 +103,7 @@ class BodyWeightLogControllerTest {
         BodyWeightLog log = new BodyWeightLog(10L, null, LocalDate.now(), 71.0);
         when(bodyWeightLogService.updateBodyWeightLog(eq(10L), any(BodyWeightLog.class))).thenReturn(Optional.of(log));
 
-        mockMvc.perform(put("/api/body-weight-logs/10").with(csrf())
+        mockMvc.perform(put("/api/body-weight-logs/10").with(sessionUser()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(log)))
                 .andExpect(status().isOk())
@@ -113,7 +114,7 @@ class BodyWeightLogControllerTest {
     void deleteBodyWeightLog_returnsNoContent() throws Exception {
         when(bodyWeightLogService.deleteBodyWeightLog(10L)).thenReturn(true);
 
-        mockMvc.perform(delete("/api/body-weight-logs/10").with(csrf()))
+        mockMvc.perform(delete("/api/body-weight-logs/10").with(sessionUser()).with(csrf()))
                 .andExpect(status().isNoContent());
     }
 }

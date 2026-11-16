@@ -60,9 +60,21 @@ public class SecurityConfig {
                 .securityContext(context -> context.securityContextRepository(contextRepository)
                         .requireExplicitSave(true))
                 .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
+                                "/api/auth/logout").permitAll()
+                        // No user-directory or shared-catalog administration role exists yet.
+                        .requestMatchers("/api/users", "/api/users/**").denyAll()
+                        // Keep progress private before allowing single-entry catalog reads.
+                        .requestMatchers(HttpMethod.GET, "/api/exercises/{id}/progress").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/exercises", "/api/exercises/{id}").permitAll()
+                        .requestMatchers("/api/exercises/**").denyAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
-                        // Temporary compatibility: ownership checks are Task 2.3.
-                        .anyRequest().permitAll())
+                        .requestMatchers("/api/workout-logs", "/api/workout-logs/**",
+                                "/api/exercise-sets", "/api/exercise-sets/**",
+                                "/api/nutrition-logs", "/api/nutrition-logs/**",
+                                "/api/body-weight-logs", "/api/body-weight-logs/**").authenticated()
+                        .anyRequest().denyAll())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, exception) ->
                                 writeError(response, 401, "Authentication required"))

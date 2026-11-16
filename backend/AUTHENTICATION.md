@@ -167,7 +167,7 @@ git diff --check
 
 From `frontend`, run `npm run build` and `npm run lint` after API helper changes.
 
-All automated tests use mocked repositories/services or in-memory objects. The real HTTP test explicitly excludes datasource/JPA auto-configuration, so it cannot connect to MySQL. It verifies actual `Secure`, `HttpOnly`, and `SameSite` cookie flags, session rotation, rejection of the old CSRF token, and rejection of a logged-out cookie. MockMvc tests cover BCrypt login, generic credential errors, legacy rejection without writes, malformed/missing/oversized input, credential-free responses and session principals, safe logs, `/me`, logout, CSRF, credentialed CORS, and registration-to-login compatibility. Existing regression tests exercise public data APIs with CSRF enabled.
+All automated tests use mocked repositories/services or in-memory objects. The real HTTP test explicitly excludes datasource/JPA auto-configuration, so it cannot connect to MySQL. It verifies actual `Secure`, `HttpOnly`, and `SameSite` cookie flags, session rotation, rejection of the old CSRF token, and rejection of a logged-out cookie. MockMvc tests cover BCrypt login, generic credential errors, legacy rejection without writes, malformed/missing/oversized input, credential-free responses and session principals, safe logs, `/me`, logout, CSRF, credentialed CORS, and registration-to-login compatibility. As of Task 2.3.2.1, private API regression tests authenticate with a `SessionUser` principal and retain CSRF on writes.
 
 Verification results for this implementation:
 
@@ -179,21 +179,35 @@ Verification results for this implementation:
 
 In this sandbox Maven used `-Dmaven.repo.local=D:\gym-progress-tracker\backend\target\maven-repository` to keep its writable dependency cache inside the ignored build directory. This does not change project dependencies or your normal Maven setup.
 
+## Task 2.3.2.1: API authorization boundary
+
+The authentication endpoints in the table above retain their behavior. Other API permissions are now:
+
+| API family | Current authorization |
+| --- | --- |
+| `/api/users` and `/api/users/**` | Denied; ordinary users cannot browse the directory |
+| `/api/workout-logs` and descendants | Authenticated session required, including history |
+| `GET /api/exercises` and `GET /api/exercises/{id}` | Public catalog reads; the item matcher covers one path segment |
+| `GET /api/exercises/{id}/progress` | Authenticated session required |
+| Other `/api/exercises/**` requests | Denied, including catalog writes; no administrator role introduced |
+| `/api/exercise-sets`, `/api/nutrition-logs`, `/api/body-weight-logs` and descendants | Authenticated session required |
+| Unmatched requests | Denied by default |
+
+Spring Security uses the first matching authorization rule. Progress is checked before catalog reads and the catalog-wide denial; public catalog reads use `/{id}`, never `/**`. CORS processes valid preflight requests before authorization. Public writes still require CSRF. An anonymous private request with valid CSRF receives JSON `401`; missing or invalid CSRF receives JSON `403` because the CSRF filter runs before authorization. Authenticated users receive JSON `403` for forbidden operations.
+
+`EndpointAuthorizationTest` covers public/private reads, anonymous writes, CSRF, catalog and directory denial, unmatched paths/methods, authenticated deletes, and CORS preflight. `TestSessionUsers` supplies a credential-free `SessionUser` with `ROLE_USER`. The real HTTP session test also verifies private workout access before login, after login, and after logout. Anonymous logout remains supported with valid CSRF.
+
+Verification for Task 2.3.2.1:
+
+- Focused `EndpointAuthorizationTest`, `AuthControllerTest`, `SessionAuthenticationTest`, and `HttpSessionIntegrationTest`: **81 passed**.
+- Complete backend test suite: **191 passed**, zero failures/errors/skips.
+- Maven compile and `git diff --check`: passed.
+- Frontend files were unchanged, so frontend lint/build were not required.
+
 ## Remaining security work and next task
 
-**Task 2.3 is still required before exposing real user data.** These existing API families remain publicly accessible, including their currently supported reads and writes:
+**Ownership enforcement is still required before exposing real user data.** Authenticated User A can still read, update, or delete User B's records. Some services still use a demo user or accept client-supplied user associations; ownership must eventually be derived from `SessionUser.id()`. Related responses can still disclose other users' public details, including email. Task 2.3.2.1 changes no business services, repositories, entity relationships, schema, or records.
 
-| API family | Current exposure |
-| --- | --- |
-| `/api/users/**` | Public user listing and detail lookup (email included; password excluded) |
-| `/api/workout-logs/**` | Public workouts, history, updates, and deletes |
-| `/api/exercises/**` | Public exercise CRUD and progress |
-| `/api/exercise-sets/**` | Public exercise set CRUD |
-| `/api/nutrition-logs/**` | Public nutrition CRUD |
-| `/api/body-weight-logs/**` | Public body-weight CRUD |
-
-Write methods require CSRF, but anyone can obtain an anonymous session/token. CSRF does **not** stop anonymous clients from accessing or changing other users' data. Some services still select the pre-existing demo user; ownership must be derived from `SessionUser.id()` instead of request IDs or a hardcoded user. Only `/api/auth/me` currently requires authentication; other routes preserve the previous public authorization behavior.
-
-Next, enforce login and ownership across these APIs, restrict user directory access, and add cross-user denial tests. Then implement frontend auth state/forms, account reset/verification, rate limiting or other brute-force controls, and deployment hardening. Existing Boot/Framework/Tomcat dependencies also need a separately tested update to a currently supported patch baseline; this task preserves the requested stack rather than performing a broad upgrade.
+Next, implement ownership checks and cross-user denial tests. Account reset/verification, rate limiting or other brute-force controls, and deployment hardening remain separate work. The previously documented dependency-update work also remains outside this authorization task.
 
 Legacy plaintext accounts intentionally cannot log in. Do not dump their stored values, try plaintext fallback, or bulk overwrite records. A future reset flow should verify account ownership through a trusted channel, issue a short-lived single-use reset token, accept a new password, hash it with BCrypt, and revoke the user's active sessions. An authorized, audited migration/reset tool can be designed separately. No legacy records were read or rewritten here.

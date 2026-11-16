@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -42,6 +43,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static com.gymtracker.security.TestSessionUsers.sessionUser;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -101,9 +104,6 @@ class UserPasswordExposureTest {
         bodyWeightLog = new BodyWeightLog(30L, user, date, 72.5);
         WorkoutResponse workoutResponse = new WorkoutResponse(workoutLog, exerciseSet);
 
-        when(userService.getAllUsers()).thenReturn(List.of(user));
-        when(userService.getUserById(1L)).thenReturn(Optional.of(user));
-
         when(workoutLogService.getAllWorkoutLogs()).thenReturn(List.of(workoutLog));
         when(workoutLogService.getWorkoutLogById(10L)).thenReturn(Optional.of(workoutLog));
         when(workoutLogService.getWorkoutHistory()).thenReturn(List.of(workoutResponse));
@@ -134,7 +134,7 @@ class UserPasswordExposureTest {
     @MethodSource("userResponseEndpoints")
     void apiResponses_omitPasswordsAtEveryDepth(String method, String path, int expectedStatus)
             throws Exception {
-        MockHttpServletRequestBuilder apiRequest = request(HttpMethod.valueOf(method), path).with(csrf());
+        MockHttpServletRequestBuilder apiRequest = request(HttpMethod.valueOf(method), path).with(sessionUser()).with(csrf());
         if (!"GET".equals(method)) {
             apiRequest.contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsBytes(requestBody(method, path)));
@@ -159,8 +159,6 @@ class UserPasswordExposureTest {
 
     static Stream<Arguments> userResponseEndpoints() {
         return Stream.of(
-                Arguments.of("GET", "/api/users", 200),
-                Arguments.of("GET", "/api/users/1", 200),
                 Arguments.of("GET", "/api/workout-logs", 200),
                 Arguments.of("GET", "/api/workout-logs/10", 200),
                 Arguments.of("GET", "/api/workout-logs/history", 200),
@@ -179,6 +177,14 @@ class UserPasswordExposureTest {
                 Arguments.of("POST", "/api/body-weight-logs", 201),
                 Arguments.of("PUT", "/api/body-weight-logs/30", 200)
         );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/users", "/api/users/1"})
+    void userDirectory_isForbiddenInsteadOfExposingUserDetails(String path) throws Exception {
+        mockMvc.perform(request(HttpMethod.GET, path).with(sessionUser()))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(userService);
     }
 
     private Object requestBody(String method, String path) {

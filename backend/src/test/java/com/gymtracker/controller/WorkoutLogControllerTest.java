@@ -28,6 +28,7 @@ import java.util.Optional;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static com.gymtracker.security.TestSessionUsers.sessionUser;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -65,7 +66,7 @@ class WorkoutLogControllerTest {
 
         WorkoutLogRequest request = new WorkoutLogRequest(2L, date, 100.0, 5);
 
-        mockMvc.perform(post("/api/workout-logs").with(csrf())
+        mockMvc.perform(post("/api/workout-logs").with(sessionUser()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -85,7 +86,7 @@ class WorkoutLogControllerTest {
 
         WorkoutLogRequest request = new WorkoutLogRequest(2L, LocalDate.of(2026, 10, 10), 100.0, 5);
 
-        mockMvc.perform(post("/api/workout-logs").with(csrf())
+        mockMvc.perform(post("/api/workout-logs").with(sessionUser()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound())
@@ -99,7 +100,7 @@ class WorkoutLogControllerTest {
 
         WorkoutLogRequest request = new WorkoutLogRequest(2L, LocalDate.of(2026, 10, 10), 100.0, 5);
 
-        mockMvc.perform(post("/api/workout-logs").with(csrf())
+        mockMvc.perform(post("/api/workout-logs").with(sessionUser()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound())
@@ -113,7 +114,7 @@ class WorkoutLogControllerTest {
 
         WorkoutLogRequest request = new WorkoutLogRequest(null, LocalDate.of(2026, 10, 10), 100.0, 5);
 
-        mockMvc.perform(post("/api/workout-logs").with(csrf())
+        mockMvc.perform(post("/api/workout-logs").with(sessionUser()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
@@ -124,7 +125,7 @@ class WorkoutLogControllerTest {
     void getAllWorkoutLogs_returnsOk() throws Exception {
         when(workoutLogService.getAllWorkoutLogs()).thenReturn(Collections.emptyList());
 
-        mockMvc.perform(get("/api/workout-logs"))
+        mockMvc.perform(get("/api/workout-logs").with(sessionUser()))
                 .andExpect(status().isOk());
     }
 
@@ -133,7 +134,7 @@ class WorkoutLogControllerTest {
         WorkoutLog workoutLog = new WorkoutLog(100L, null, null, LocalDate.now());
         when(workoutLogService.getWorkoutLogById(100L)).thenReturn(Optional.of(workoutLog));
 
-        mockMvc.perform(get("/api/workout-logs/100"))
+        mockMvc.perform(get("/api/workout-logs/100").with(sessionUser()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(100));
     }
@@ -143,7 +144,7 @@ class WorkoutLogControllerTest {
         WorkoutLog workoutLog = new WorkoutLog(100L, null, null, LocalDate.now());
         when(workoutLogService.updateWorkoutLog(eq(100L), any(WorkoutLog.class))).thenReturn(Optional.of(workoutLog));
 
-        mockMvc.perform(put("/api/workout-logs/100").with(csrf())
+        mockMvc.perform(put("/api/workout-logs/100").with(sessionUser()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(workoutLog)))
                 .andExpect(status().isOk())
@@ -154,7 +155,7 @@ class WorkoutLogControllerTest {
     void deleteWorkoutLog_returnsNoContent() throws Exception {
         when(workoutLogService.deleteWorkoutLog(100L)).thenReturn(true);
 
-        mockMvc.perform(delete("/api/workout-logs/100").with(csrf()))
+        mockMvc.perform(delete("/api/workout-logs/100").with(sessionUser()).with(csrf()))
                 .andExpect(status().isNoContent());
     }
 
@@ -167,7 +168,7 @@ class WorkoutLogControllerTest {
 
         when(workoutLogService.getWorkoutHistory()).thenReturn(java.util.List.of(response));
 
-        mockMvc.perform(get("/api/workout-logs/history"))
+        mockMvc.perform(get("/api/workout-logs/history").with(sessionUser()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].exerciseName").value("Squat"))
                 .andExpect(jsonPath("$[0].workoutDate").value("2026-10-10"))

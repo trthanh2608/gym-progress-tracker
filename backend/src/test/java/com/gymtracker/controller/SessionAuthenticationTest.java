@@ -183,6 +183,16 @@ class SessionAuthenticationTest {
     }
 
     @Test
+    void anonymousLogoutStillRequiresCsrfAndInvalidatesTheAnonymousSession() throws Exception {
+        mvc.perform(post("/api/auth/logout")).andExpect(status().isForbidden());
+        Browser browser = csrf(null);
+        mvc.perform(post("/api/auth/logout").session(browser.session())
+                        .header(browser.header(), browser.token()))
+                .andExpect(status().isNoContent()).andExpect(cookie().maxAge("JSESSIONID", 0));
+        assertTrue(browser.session().isInvalid());
+    }
+
+    @Test
     void credentialedCorsAllowsOnlyDevelopmentOrigin() throws Exception {
         mvc.perform(options("/api/auth/login").header("Origin", "http://localhost:5173")
                         .header("Access-Control-Request-Method", "POST")
