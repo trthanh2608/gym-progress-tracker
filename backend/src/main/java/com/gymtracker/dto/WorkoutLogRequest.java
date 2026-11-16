@@ -1,28 +1,20 @@
 package com.gymtracker.dto;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
-import com.gymtracker.model.Exercise;
-import com.gymtracker.model.User;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import java.time.LocalDate;
 
+/** Creation accepts workout/set values, never a record ID or owner. */
+@JsonIgnoreProperties({"id", "userId", "user"})
 public class WorkoutLogRequest {
 
     private Long exerciseId;
-
-    @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate workoutDate;
-
     private Double weight;
     private Integer reps;
+    private ExerciseReference exercise;
 
-    // Optional fields for flexibility and backward compatibility
-    private Long userId;
-    private User user;
-    private Exercise exercise;
-
-    public WorkoutLogRequest() {
-    }
+    public WorkoutLogRequest() { }
 
     public WorkoutLogRequest(Long exerciseId, LocalDate workoutDate, Double weight, Integer reps) {
         this.exerciseId = exerciseId;
@@ -31,79 +23,33 @@ public class WorkoutLogRequest {
         this.reps = reps;
     }
 
-    public WorkoutLogRequest(Long userId, Long exerciseId, LocalDate workoutDate, Double weight, Integer reps) {
-        this.userId = userId;
-        this.exerciseId = exerciseId;
-        this.workoutDate = workoutDate;
-        this.weight = weight;
-        this.reps = reps;
+    /** Retained for the legacy WorkoutRequest/WorkoutSubmissionRequest aliases; owner input is discarded. */
+    public WorkoutLogRequest(Long ignoredUserId, Long exerciseId, LocalDate workoutDate, Double weight, Integer reps) {
+        this(exerciseId, workoutDate, weight, reps);
     }
 
     public Long getExerciseId() {
-        if (exerciseId != null) {
-            return exerciseId;
-        }
-        if (exercise != null) {
-            return exercise.getId();
-        }
-        return null;
+        return exerciseId != null ? exerciseId : exercise == null ? null : exercise.getId();
     }
 
-    public void setExerciseId(Long exerciseId) {
-        this.exerciseId = exerciseId;
-    }
+    public void setExerciseId(Long exerciseId) { this.exerciseId = exerciseId; }
+    public LocalDate getWorkoutDate() { return workoutDate; }
+    public void setWorkoutDate(LocalDate workoutDate) { this.workoutDate = workoutDate; }
+    public Double getWeight() { return weight; }
+    public void setWeight(Double weight) { this.weight = weight; }
+    public Integer getReps() { return reps; }
+    public void setReps(Integer reps) { this.reps = reps; }
+    public ExerciseReference getExercise() { return exercise; }
+    public void setExercise(ExerciseReference exercise) { this.exercise = exercise; }
 
-    public LocalDate getWorkoutDate() {
-        return workoutDate;
-    }
+    /** Legacy nested exercise input is an ID reference, not a catalog entity to save. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class ExerciseReference {
+        private Long id;
 
-    public void setWorkoutDate(LocalDate workoutDate) {
-        this.workoutDate = workoutDate;
-    }
-
-    public Double getWeight() {
-        return weight;
-    }
-
-    public void setWeight(Double weight) {
-        this.weight = weight;
-    }
-
-    public Integer getReps() {
-        return reps;
-    }
-
-    public void setReps(Integer reps) {
-        this.reps = reps;
-    }
-
-    public Long getUserId() {
-        if (userId != null) {
-            return userId;
-        }
-        if (user != null) {
-            return user.getId();
-        }
-        return null;
-    }
-
-    public void setUserId(Long userId) {
-        this.userId = userId;
-    }
-
-    public User getUser() {
-        return user;
-    }
-
-    public void setUser(User user) {
-        this.user = user;
-    }
-
-    public Exercise getExercise() {
-        return exercise;
-    }
-
-    public void setExercise(Exercise exercise) {
-        this.exercise = exercise;
+        public ExerciseReference() { }
+        public ExerciseReference(Long id) { this.id = id; }
+        public Long getId() { return id; }
+        public void setId(Long id) { this.id = id; }
     }
 }

@@ -156,7 +156,6 @@ class EndpointAuthorizationTest {
 
     @Test
     void authenticatedDeletesReachAllPrivateControllersWithValidCsrf() throws Exception {
-        when(workouts.deleteWorkoutLog(1L)).thenReturn(true);
         when(sets.deleteExerciseSet(1L)).thenReturn(true);
 
         for (String family : List.of("workout-logs", "exercise-sets", "nutrition-logs", "body-weight-logs")) {

@@ -300,9 +300,51 @@ async function nutritionRequest(method, suffix = '', body) {
 4. Omit each required value in turn, try a negative number, or use an invalid date; expect `400`. Verify decimal values are retained and zero values are accepted.
 5. Log out and repeat GET; expect `401`. An anonymous write with a fresh valid CSRF token must return `401`; writes without valid CSRF must return `403`.
 
+## Task 2.3.2.4: workout and workout-history ownership
+
+Every public `WorkoutLogService` operation requires the authenticated `SessionUser.id()` from Spring Security's context. The demo-user fallback and unrestricted entity-save/creation aliases were removed. The legacy request DTO aliases still compile, but their optional constructor owner argument is discarded. Client JSON never selects the owner.
+
+| Workout endpoint | Ownership and behavior |
+| --- | --- |
+| GET collection | `findByUser_Id`; only the session user's workouts, or `200 []` |
+| GET by ID | `findByIdAndUser_Id`; only an owned workout |
+| GET history | `findByWorkoutLog_User_Id` on exercise sets; only sets with a parent owned by the session user |
+| POST | Validates input and creates a fresh owned workout plus its initial set in one transaction; returns the existing `201 WorkoutResponse` |
+| PUT by ID | Locks the owned parent and validates an explicit update DTO; changes only exercise/date when permitted |
+| DELETE by ID | Locks the owned parent, checks dependencies, and deletes only a dependency-free workout; returns `204` |
+
+Absent, foreign-owned, and null-owner workouts have identical JSON `404` responses: `Workout log not found`. History's ownership-scoped parent query also excludes sets whose parent is missing or has no owner. History keeps the existing `WorkoutResponse` structure, including `exerciseSetId`, `exerciseName`, `workoutDate`, `weight`, `reps`, `setNumber`, and the nested objects used by React. Dated entries sort newest-first; legacy null dates sort last instead of being moved first by the old reversed comparator. Empty owned history returns `200 []`.
+
+POST accepts the existing `{exerciseId, workoutDate, weight, reps}` payload. Legacy nested `{exercise: {id}}` also works, but it is only an ID reference: the service loads the actual catalog exercise and never saves submitted catalog fields. JSON `id`, `userId`, and `user` are ignored. The workout starts with no record ID and is assigned the session user; its new initial set starts with no ID, references that saved workout, and has `setNumber = 1`. Weight must be finite and non-negative, reps must be positive, the exercise ID must be positive and exist, and the date is required and parsed strictly. Zero weight and decimals remain valid. A missing catalog exercise retains its useful `404` response.
+
+PUT uses `WorkoutLogUpdateRequest` with `exerciseId` (or nested `exercise.id`) and `workoutDate`; both are required. Posted record IDs are ignored. Any supplied `user` or `userId` field, even null or the same owner, is rejected with `400 Workout ownership cannot be changed`. These fields set an internal flag that cannot be overwritten through JSON. Weight/reps belong to sets and are not editable through this parent DTO. No service method accepts an incoming workout entity to persist arbitrary relationships.
+
+### Parent changes and deletion dependencies
+
+`ExerciseSet.workoutLog` is a `ManyToOne` foreign-key relationship with no configured cascade deletion. Changing a parent exercise/date would relabel its existing sets and affect progress interpretation, so changes to either field return `409` while any sets reference that workout. A request leaving both values unchanged is allowed. Dependency-free parents may be updated using an existing catalog exercise and a valid date. Owner and workout ID never change.
+
+Deletion also returns a controlled JSON `409` while dependent sets exist. It never cascades, deletes sets, or reassigns them. Updates/deletes query by workout ID and session owner ID with a pessimistic parent write lock, then check dependencies inside the transaction. A dependency-free delete explicitly flushes before leaving the transaction; a database integrity failure becomes the same controlled `409`, and the runtime conflict exception causes rollback. No schema or foreign-key rules were changed.
+
+Tests use mocked persistence with synthetic A/B/null-owner/null-parent records. A Spring transaction-interceptor test verifies one commit for successful workout-plus-set creation and one rollback when the initial set save fails. These tests do not claim to execute MySQL foreign keys or locking; they verify application behavior and transaction-manager calls without connecting to MySQL. Existing data was never deleted, reassigned, or migrated.
+
+Verification for Task 2.3.2.4: **86 workout tests passed** (56 HTTP cases and 30 service cases). The focused run including authorization and password-exposure regressions passed **149 tests**. The complete backend suite passed **413 tests**, with zero failures/errors/skips, including authentication, nutrition, and body-weight coverage. Maven compile and `git diff --check` passed. Frontend files were unchanged, so frontend lint/build were not required.
+
+### Manual workout check with two accounts
+
+Use separate browser profiles for A and B and only new disposable records. Sign in through the existing UI and confirm each identity with `/api/auth/me`. All fetches must include credentials; obtain fresh `/api/auth/csrf` tokens and send their returned header name/token on every write, as in the console helpers above. Use base URL `http://localhost:8080/api/workout-logs`.
+
+1. Create a workout in each profile using the existing form. Confirm `201` and note each new workout ID and `exerciseSetId`. Verify the first set has number 1, the selected exercise/date, and decimal weight/reps. Each profile's history and dashboard count should reflect only its own history. A new account should see `[]`.
+2. As A, GET, PUT, and DELETE B's new workout ID using valid CSRF for writes. Use `{exerciseId: EXERCISE_ID, workoutDate: '2026-11-16'}` for PUT, substituting a valid catalog ID. All must return the same generic `404`, matching an unused workout ID. B's workout and sets must remain unchanged.
+3. POST as A with `{exerciseId: EXERCISE_ID, workoutDate: '2026-11-16', weight: 59.5, reps: 8, id: B_WORKOUT_ID, userId: B_USER_ID, user: {id: B_USER_ID}}`, substituting numeric IDs. Expect a new A-owned workout and initial set, not an overwrite. The new history entry must be visible only to A.
+4. PUT A's new workout with a `user` or `userId` field; expect `400` and unchanged ownership. PUT a changed exercise/date while the initial set exists; expect `409`. PUT the existing exercise/date without ownership fields; expect `200`.
+5. DELETE A's new workout while its initial set exists; expect `409` and unchanged history. For this newly created A test record only, remove its set through the existing UI, then delete the now dependency-free parent; expect `204`. Never remove pre-existing real records for these checks.
+6. Try missing/invalid fields, negative/non-finite weight, zero reps, and an invalid calendar date; expect `400`. Verify missing catalog exercise gives `404`, zero weight is accepted, and decimals remain unchanged. Log out and repeat a GET; expect `401`. Anonymous writes with valid CSRF return `401`; missing/invalid CSRF returns `403`.
+
+WorkoutForm, WorkoutHistory, Dashboard, and `api.js` are unchanged. The normal form POST and history responses remain compatible, including set IDs for the existing edit/delete controls. Parent API differences are intentional: missing GET now returns `404` instead of `200 null`; parent PUT accepts only the allowed fields, rejects ownership input, and protects linked history; parent DELETE may return `409` instead of a raw FK failure. Direct ExerciseSet CRUD and exercise-progress authorization remain for the next task.
+
 ## Remaining security work and next task
 
-**Ownership enforcement remains required for workouts, exercise sets, and exercise progress before exposing real user data.** Those APIs may still allow authenticated User A to access User B's records or disclose other users' public details, including email. Their services may still use demo-user defaults or accept client-supplied user associations. Body-weight and nutrition ownership are enforced, while their old null-owner records remain inaccessible to ordinary users without being changed or reassigned.
+**Direct ExerciseSet CRUD and exercise progress still require ownership enforcement before exposing real user data.** Authenticated users can still read, change, delete, or attach sets through the direct set endpoints without an owner check, and the progress query can still expose other users' sets. This remains a way to affect another user's workout data despite the protected WorkoutLog endpoints and history query. Those paths were deliberately left unchanged for the next task. Body-weight, nutrition, WorkoutLog, and workout-history ownership are enforced; their null-owner records remain hidden without being changed or reassigned.
 
 Next, implement ownership checks and cross-user denial tests. Account reset/verification, rate limiting or other brute-force controls, and deployment hardening remain separate work. The previously documented dependency-update work also remains outside this authorization task.
 

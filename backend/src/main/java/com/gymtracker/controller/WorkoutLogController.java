@@ -1,6 +1,7 @@
 package com.gymtracker.controller;
 
 import com.gymtracker.dto.WorkoutLogRequest;
+import com.gymtracker.dto.WorkoutLogUpdateRequest;
 import com.gymtracker.dto.WorkoutResponse;
 import com.gymtracker.model.WorkoutLog;
 import com.gymtracker.service.WorkoutLogService;
@@ -16,7 +17,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/workout-logs")
@@ -39,7 +39,7 @@ public class WorkoutLogController {
     }
 
     @GetMapping("/{id}")
-    public Optional<WorkoutLog> getWorkoutLogById(@PathVariable Long id) {
+    public WorkoutLog getWorkoutLogById(@PathVariable Long id) {
         return workoutLogService.getWorkoutLogById(id);
     }
 
@@ -50,20 +50,13 @@ public class WorkoutLogController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<WorkoutLog> updateWorkoutLog(@PathVariable Long id, @RequestBody WorkoutLog workoutLog) {
-        Optional<WorkoutLog> updatedWorkoutLog = workoutLogService.updateWorkoutLog(id, workoutLog);
-        if (updatedWorkoutLog.isPresent()) {
-            return ResponseEntity.ok(updatedWorkoutLog.get());
-        }
-        return ResponseEntity.notFound().build();
+    public WorkoutLog updateWorkoutLog(@PathVariable Long id, @RequestBody WorkoutLogUpdateRequest request) {
+        return workoutLogService.updateWorkoutLog(id, request);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteWorkoutLog(@PathVariable Long id) {
-        boolean deleted = workoutLogService.deleteWorkoutLog(id);
-        if (deleted) {
-            return ResponseEntity.noContent().build();
-        }
-        return ResponseEntity.notFound().build();
+        workoutLogService.deleteWorkoutLog(id);
+        return ResponseEntity.noContent().build();
     }
 }

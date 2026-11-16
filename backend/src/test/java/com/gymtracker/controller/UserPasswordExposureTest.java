@@ -5,6 +5,7 @@ import com.gymtracker.security.LoginAuthenticationProvider;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gymtracker.dto.WorkoutLogRequest;
+import com.gymtracker.dto.WorkoutLogUpdateRequest;
 import com.gymtracker.dto.BodyWeightLogRequest;
 import com.gymtracker.dto.NutritionLogRequest;
 import com.gymtracker.dto.WorkoutResponse;
@@ -107,11 +108,11 @@ class UserPasswordExposureTest {
         WorkoutResponse workoutResponse = new WorkoutResponse(workoutLog, exerciseSet);
 
         when(workoutLogService.getAllWorkoutLogs()).thenReturn(List.of(workoutLog));
-        when(workoutLogService.getWorkoutLogById(10L)).thenReturn(Optional.of(workoutLog));
+        when(workoutLogService.getWorkoutLogById(10L)).thenReturn(workoutLog);
         when(workoutLogService.getWorkoutHistory()).thenReturn(List.of(workoutResponse));
         when(workoutLogService.submitWorkout(any(WorkoutLogRequest.class))).thenReturn(workoutResponse);
-        when(workoutLogService.updateWorkoutLog(eq(10L), any(WorkoutLog.class)))
-                .thenReturn(Optional.of(workoutLog));
+        when(workoutLogService.updateWorkoutLog(eq(10L), any(WorkoutLogUpdateRequest.class)))
+                .thenReturn(workoutLog);
 
         when(exerciseSetService.getAllExerciseSets()).thenReturn(List.of(exerciseSet));
         when(exerciseSetService.getExerciseSetById(50L)).thenReturn(Optional.of(exerciseSet));
@@ -204,7 +205,7 @@ class UserPasswordExposureTest {
         if (path.startsWith("/api/workout-logs")) {
             return "POST".equals(method)
                     ? new WorkoutLogRequest(2L, workoutLog.getWorkoutDate(), 23.5, 8)
-                    : workoutLog;
+                    : new WorkoutLogUpdateRequest(workoutLog.getExercise().getId(), workoutLog.getWorkoutDate());
         }
         if (path.startsWith("/api/exercise-sets")) {
             return exerciseSet;

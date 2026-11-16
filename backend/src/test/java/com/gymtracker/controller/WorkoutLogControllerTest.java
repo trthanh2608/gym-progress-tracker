@@ -1,178 +1,348 @@
 package com.gymtracker.controller;
 
-import com.gymtracker.config.SecurityConfig;
-import com.gymtracker.security.LoginAuthenticationProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.gymtracker.dto.WorkoutLogRequest;
-import com.gymtracker.dto.WorkoutResponse;
-import com.gymtracker.exception.BadRequestException;
+import com.gymtracker.config.SecurityConfig;
 import com.gymtracker.exception.GlobalExceptionHandler;
-import com.gymtracker.exception.ResourceNotFoundException;
 import com.gymtracker.model.Exercise;
 import com.gymtracker.model.ExerciseSet;
 import com.gymtracker.model.User;
 import com.gymtracker.model.WorkoutLog;
+import com.gymtracker.repository.ExerciseRepository;
+import com.gymtracker.repository.ExerciseSetRepository;
+import com.gymtracker.repository.UserRepository;
+import com.gymtracker.repository.WorkoutLogRepository;
+import com.gymtracker.security.LoginAuthenticationProvider;
+import com.gymtracker.security.SessionUser;
 import com.gymtracker.service.WorkoutLogService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
-import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.when;
 import static com.gymtracker.security.TestSessionUsers.sessionUser;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+/** Real filters/controller/service with synthetic records and mocked persistence; no MySQL access. */
 @WebMvcTest(WorkoutLogController.class)
-@Import({GlobalExceptionHandler.class, SecurityConfig.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class, WorkoutLogService.class})
 class WorkoutLogControllerTest {
 
-    @MockBean
-    private LoginAuthenticationProvider loginAuthenticationProvider;
+    private static final SessionUser A = new SessionUser(41L, "alice", "alice@example.com");
+    private static final SessionUser B = new SessionUser(82L, "bob", "bob@example.com");
+    private static final LocalDate DATE = LocalDate.of(2026, 11, 16);
+    private static final String BASE = "/api/workout-logs";
+    private static final String CREATE = "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5,\"reps\":8}";
+    private static final String UPDATE = "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\"}";
+    private static final String NOT_FOUND = "{\"status\":404,\"message\":\"Workout log not found\",\"error\":\"Workout log not found\"}";
 
-    @Autowired
-    private MockMvc mockMvc;
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper mapper;
+    @MockBean private LoginAuthenticationProvider loginAuthenticationProvider;
+    @MockBean private WorkoutLogRepository workouts;
+    @MockBean private ExerciseSetRepository sets;
+    @MockBean private UserRepository users;
+    @MockBean private ExerciseRepository exercises;
+    private final Map<Long, WorkoutLog> records = new HashMap<>();
+    private final Map<Long, ExerciseSet> setRecords = new HashMap<>();
+    private User alice;
+    private User bob;
+    private Exercise squat;
 
-    @Autowired
-    private ObjectMapper objectMapper;
+    @BeforeEach
+    void setUp() {
+        alice = new User(A.id(), A.username(), A.email(), "synthetic-hash-a");
+        bob = new User(B.id(), B.username(), B.email(), "synthetic-hash-b");
+        squat = new Exercise(2L, "Squat", "Legs");
+        Exercise bench = new Exercise(3L, "Bench", "Chest");
+        records.clear();
+        setRecords.clear();
+        records.put(10L, new WorkoutLog(10L, alice, squat, DATE));
+        records.put(11L, new WorkoutLog(11L, alice, squat, DATE.minusDays(1)));
+        records.put(12L, new WorkoutLog(12L, alice, squat, null));
+        records.put(13L, new WorkoutLog(13L, alice, squat, DATE)); // Dependency-free workout.
+        records.put(20L, new WorkoutLog(20L, bob, squat, DATE));
+        records.put(30L, new WorkoutLog(30L, null, squat, DATE));
+        setRecords.put(101L, new ExerciseSet(101L, records.get(10L), 1, 59.5, 8));
+        setRecords.put(102L, new ExerciseSet(102L, records.get(11L), 2, 55.5, 9));
+        setRecords.put(103L, new ExerciseSet(103L, records.get(12L), 1, 50.0, 10));
+        setRecords.put(201L, new ExerciseSet(201L, records.get(20L), 1, 90.0, 5));
+        setRecords.put(301L, new ExerciseSet(301L, records.get(30L), 1, 70.0, 7));
+        setRecords.put(401L, new ExerciseSet(401L, null, 1, 20.0, 5));
 
-    @MockBean
-    private WorkoutLogService workoutLogService;
-
-    @Test
-    void createWorkoutLog_success_returnsCreated() throws Exception {
-        User user = new User(1L, "john", "john@example.com", "pass");
-        Exercise exercise = new Exercise(2L, "Deadlift", "Back");
-        LocalDate date = LocalDate.of(2026, 10, 10);
-        WorkoutLog workoutLog = new WorkoutLog(100L, user, exercise, date);
-        ExerciseSet exerciseSet = new ExerciseSet(50L, workoutLog, 1, 100.0, 5);
-
-        WorkoutResponse response = new WorkoutResponse(workoutLog, exerciseSet);
-        when(workoutLogService.submitWorkout(any(WorkoutLogRequest.class))).thenReturn(response);
-
-        WorkoutLogRequest request = new WorkoutLogRequest(2L, date, 100.0, 5);
-
-        mockMvc.perform(post("/api/workout-logs").with(sessionUser()).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").value(100))
-                .andExpect(jsonPath("$.workoutDate").value("2026-10-10"))
-                .andExpect(jsonPath("$.weight").value(100.0))
-                .andExpect(jsonPath("$.reps").value(5))
-                .andExpect(jsonPath("$.setNumber").value(1))
-                .andExpect(jsonPath("$.exercise.id").value(2))
-                .andExpect(jsonPath("$.exercise.name").value("Deadlift"));
+        when(workouts.findByUser_Id(anyLong())).thenAnswer(invocation -> records.values().stream()
+                .filter(log -> ownedBy(log, invocation.getArgument(0))).toList());
+        when(workouts.findByIdAndUser_Id(anyLong(), anyLong())).thenAnswer(invocation -> ownedRecord(
+                invocation.getArgument(0), invocation.getArgument(1)));
+        when(workouts.findOwnedForUpdate(anyLong(), anyLong())).thenAnswer(invocation -> ownedRecord(
+                invocation.getArgument(0), invocation.getArgument(1)));
+        when(sets.findByWorkoutLog_User_Id(anyLong())).thenAnswer(invocation -> setRecords.values().stream()
+                .filter(set -> set.getWorkoutLog() != null && ownedBy(set.getWorkoutLog(), invocation.getArgument(0)))
+                .toList());
+        when(sets.existsByWorkoutLog_Id(anyLong())).thenAnswer(invocation -> setRecords.values().stream()
+                .anyMatch(set -> set.getWorkoutLog() != null
+                        && set.getWorkoutLog().getId().equals(invocation.<Long>getArgument(0))));
+        when(users.findById(anyLong())).thenAnswer(invocation -> {
+            Long id = invocation.getArgument(0);
+            return Optional.ofNullable(A.id().equals(id) ? alice : B.id().equals(id) ? bob : null);
+        });
+        when(exercises.findById(anyLong())).thenAnswer(invocation -> {
+            Long id = invocation.getArgument(0);
+            return Optional.ofNullable(id.equals(2L) ? squat : id.equals(3L) ? bench : null);
+        });
+        when(workouts.save(any(WorkoutLog.class))).thenAnswer(invocation -> {
+            WorkoutLog log = invocation.getArgument(0);
+            if (log.getId() == null) log.setId(100L);
+            records.put(log.getId(), log);
+            return log;
+        });
+        when(sets.save(any(ExerciseSet.class))).thenAnswer(invocation -> {
+            ExerciseSet set = invocation.getArgument(0);
+            if (set.getId() == null) set.setId(500L);
+            setRecords.put(set.getId(), set);
+            return set;
+        });
+        doAnswer(invocation -> {
+            records.remove(invocation.<WorkoutLog>getArgument(0).getId());
+            return null;
+        }).when(workouts).delete(any(WorkoutLog.class));
     }
 
     @Test
-    void createWorkoutLog_missingUser_returnsNotFound() throws Exception {
-        when(workoutLogService.submitWorkout(any(WorkoutLogRequest.class)))
-                .thenThrow(new ResourceNotFoundException("User not found with id: 1"));
-
-        WorkoutLogRequest request = new WorkoutLogRequest(2L, LocalDate.of(2026, 10, 10), 100.0, 5);
-
-        mockMvc.perform(post("/api/workout-logs").with(sessionUser()).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error").value("User not found with id: 1"));
+    void listContainsOnlyEachUsersWorkoutsAndNewAccountSeesEmptyArray() throws Exception {
+        mvc.perform(get(BASE).with(sessionUser(A))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$[*].user.id", org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(41))));
+        mvc.perform(get(BASE).with(sessionUser(B))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(20));
+        mvc.perform(get(BASE).with(sessionUser(new SessionUser(99L, "new", "new@example.com"))))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
     }
 
     @Test
-    void createWorkoutLog_missingExercise_returnsNotFound() throws Exception {
-        when(workoutLogService.submitWorkout(any(WorkoutLogRequest.class)))
-                .thenThrow(new ResourceNotFoundException("Exercise not found with id: 2"));
-
-        WorkoutLogRequest request = new WorkoutLogRequest(2L, LocalDate.of(2026, 10, 10), 100.0, 5);
-
-        mockMvc.perform(post("/api/workout-logs").with(sessionUser()).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error").value("Exercise not found with id: 2"));
-    }
-
-    @Test
-    void createWorkoutLog_invalidInput_returnsBadRequest() throws Exception {
-        when(workoutLogService.submitWorkout(any(WorkoutLogRequest.class)))
-                .thenThrow(new BadRequestException("Exercise ID is required"));
-
-        WorkoutLogRequest request = new WorkoutLogRequest(null, LocalDate.of(2026, 10, 10), 100.0, 5);
-
-        mockMvc.perform(post("/api/workout-logs").with(sessionUser()).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error").value("Exercise ID is required"));
-    }
-
-    @Test
-    void getAllWorkoutLogs_returnsOk() throws Exception {
-        when(workoutLogService.getAllWorkoutLogs()).thenReturn(Collections.emptyList());
-
-        mockMvc.perform(get("/api/workout-logs").with(sessionUser()))
-                .andExpect(status().isOk());
-    }
-
-    @Test
-    void getWorkoutLogById_returnsOk() throws Exception {
-        WorkoutLog workoutLog = new WorkoutLog(100L, null, null, LocalDate.now());
-        when(workoutLogService.getWorkoutLogById(100L)).thenReturn(Optional.of(workoutLog));
-
-        mockMvc.perform(get("/api/workout-logs/100").with(sessionUser()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(100));
-    }
-
-    @Test
-    void updateWorkoutLog_returnsOk() throws Exception {
-        WorkoutLog workoutLog = new WorkoutLog(100L, null, null, LocalDate.now());
-        when(workoutLogService.updateWorkoutLog(eq(100L), any(WorkoutLog.class))).thenReturn(Optional.of(workoutLog));
-
-        mockMvc.perform(put("/api/workout-logs/100").with(sessionUser()).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(workoutLog)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(100));
-    }
-
-    @Test
-    void deleteWorkoutLog_returnsNoContent() throws Exception {
-        when(workoutLogService.deleteWorkoutLog(100L)).thenReturn(true);
-
-        mockMvc.perform(delete("/api/workout-logs/100").with(sessionUser()).with(csrf()))
-                .andExpect(status().isNoContent());
-    }
-
-    @Test
-    void getWorkoutHistory_returnsOk() throws Exception {
-        Exercise exercise = new Exercise(2L, "Squat", "Legs");
-        WorkoutLog workoutLog = new WorkoutLog(10L, null, exercise, LocalDate.of(2026, 10, 10));
-        ExerciseSet exerciseSet = new ExerciseSet(20L, workoutLog, 1, 120.0, 8);
-        WorkoutResponse response = new WorkoutResponse(workoutLog, exerciseSet);
-
-        when(workoutLogService.getWorkoutHistory()).thenReturn(java.util.List.of(response));
-
-        mockMvc.perform(get("/api/workout-logs/history").with(sessionUser()))
-                .andExpect(status().isOk())
+    void historyContainsOnlySetsThroughOwnedParentsAndPreservesReactFields() throws Exception {
+        mvc.perform(get(BASE + "/history").with(sessionUser(A))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].exerciseSetId").value(101))
                 .andExpect(jsonPath("$[0].exerciseName").value("Squat"))
-                .andExpect(jsonPath("$[0].workoutDate").value("2026-10-10"))
-                .andExpect(jsonPath("$[0].weight").value(120.0))
-                .andExpect(jsonPath("$[0].reps").value(8));
+                .andExpect(jsonPath("$[0].workoutDate").value("2026-11-16"))
+                .andExpect(jsonPath("$[0].weight").value(59.5)).andExpect(jsonPath("$[0].reps").value(8))
+                .andExpect(jsonPath("$[0].setNumber").value(1))
+                .andExpect(jsonPath("$[0].exerciseSet.id").value(101))
+                .andExpect(jsonPath("$[0].sets[0].id").value(101))
+                .andExpect(jsonPath("$[0].workoutLog.id").value(10))
+                .andExpect(jsonPath("$[0].user.password").doesNotExist())
+                .andExpect(jsonPath("$[1].exerciseSetId").value(102))
+                .andExpect(jsonPath("$[2].exerciseSetId").value(103))
+                .andExpect(jsonPath("$[2].workoutDate").isEmpty());
+        mvc.perform(get(BASE + "/history").with(sessionUser(B))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].exerciseSetId").value(201));
+        mvc.perform(get(BASE + "/history").with(sessionUser(new SessionUser(99L, "new", "new@example.com"))))
+                .andExpect(status().isOk()).andExpect(content().json("[]"));
+        verify(sets, never()).findAll();
+    }
+
+    @Test
+    void ownerCanGetWorkout() throws Exception {
+        mvc.perform(get(BASE + "/10").with(sessionUser(A))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10)).andExpect(jsonPath("$.user.id").value(A.id()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GET, 20", "PUT, 20", "DELETE, 20", "GET, 30", "PUT, 30", "DELETE, 30",
+            "GET, 999", "PUT, 999", "DELETE, 999"})
+    void foreignOwnerlessAndMissingWorkoutsReturnIdentical404(String method, Long id) throws Exception {
+        String before = snapshot();
+        mvc.perform(request(HttpMethod.valueOf(method), BASE + "/" + id).with(sessionUser(A)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(UPDATE))
+                .andExpect(status().isNotFound()).andExpect(content().json(NOT_FOUND, true));
+        assertEquals(before, snapshot());
+        verify(workouts, never()).save(any());
+        verify(workouts, never()).delete(any());
+        verifyNoInteractions(sets);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"userId\":82", ",\"user\":{\"id\":82}",
+            ",\"id\":20,\"userId\":82,\"user\":{\"id\":82}"})
+    void creationUsesNewIdsAndSessionOwnerAndPreservesInitialSet(String extra) throws Exception {
+        String foreignBefore = mapper.writeValueAsString(records.get(20L));
+        String json = CREATE.substring(0, CREATE.length() - 1) + extra + "}";
+        mvc.perform(post(BASE).with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(100))
+                .andExpect(jsonPath("$.exerciseSetId").value(500)).andExpect(jsonPath("$.user.id").value(A.id()))
+                .andExpect(jsonPath("$.exerciseName").value("Squat")).andExpect(jsonPath("$.weight").value(59.5))
+                .andExpect(jsonPath("$.reps").value(8)).andExpect(jsonPath("$.setNumber").value(1));
+        assertSame(alice, records.get(100L).getUser());
+        assertSame(records.get(100L), setRecords.get(500L).getWorkoutLog());
+        assertEquals(foreignBefore, mapper.writeValueAsString(records.get(20L)));
+        verify(users, never()).findById(B.id());
+    }
+
+    @Test
+    void secondUserCanCreateUsingNestedExerciseIdWithoutChangingCatalog() throws Exception {
+        String json = CREATE.replace("\"exerciseId\":2", "\"exercise\":{\"id\":2,\"name\":\"spoofed\"}")
+                .replace("59.5", "0");
+        mvc.perform(post(BASE).with(sessionUser(B)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.user.id").value(B.id()))
+                .andExpect(jsonPath("$.exerciseName").value("Squat")).andExpect(jsonPath("$.weight").value(0.0));
+        assertSame(bob, records.get(100L).getUser());
+        assertEquals("Squat", squat.getName());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"userId\":82", "\"user\":{\"id\":82}", "\"userId\":41", "\"user\":null",
+            "\"userId\":82,\"ownershipSupplied\":false"})
+    void updateRejectsOwnershipFieldsEvenIfAttemptedFlagOverride(String ownerFields) throws Exception {
+        String before = snapshot();
+        String json = UPDATE.substring(0, UPDATE.length() - 1) + "," + ownerFields + "}";
+        mvc.perform(put(BASE + "/13").with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Workout ownership cannot be changed"));
+        assertEquals(before, snapshot());
+    }
+
+    @Test
+    void dependencyFreeUpdateChangesOnlyCatalogReferenceAndDateIgnoringPostedRecordId() throws Exception {
+        mvc.perform(put(BASE + "/13").with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":20,\"exercise\":{\"id\":3,\"name\":\"spoof\"},\"workoutDate\":\"2026-11-17\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(13))
+                .andExpect(jsonPath("$.user.id").value(A.id())).andExpect(jsonPath("$.exercise.name").value("Bench"))
+                .andExpect(jsonPath("$.workoutDate").value("2026-11-17"));
+        assertSame(alice, records.get(13L).getUser());
+        assertSame(bob, records.get(20L).getUser());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"exerciseId\":3,\"workoutDate\":\"2026-11-16\"}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-17\"}"})
+    void updateWithSetsCannotRelabelExerciseOrDate(String json) throws Exception {
+        String before = snapshot();
+        mvc.perform(put(BASE + "/10").with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
+        assertEquals(before, snapshot());
+    }
+
+    @Test
+    void unchangedParentUpdateWithSetsIsAllowed() throws Exception {
+        mvc.perform(put(BASE + "/10").with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(UPDATE))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(10));
+        assertSame(records.get(10L), setRecords.get(101L).getWorkoutLog());
+    }
+
+    @Test
+    void deleteWithSetsIs409AndNeverSilentlyDeletesSets() throws Exception {
+        String before = snapshot();
+        mvc.perform(delete(BASE + "/10").with(sessionUser(A)).with(csrf()))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
+        assertEquals(before, snapshot());
+        verify(workouts, never()).delete(any());
+        verify(sets, never()).delete(any());
+        verify(sets, never()).deleteById(any());
+    }
+
+    @Test
+    void deleteDependencyFreeWorkoutPreservesAllSetsAndForeignWorkouts() throws Exception {
+        String beforeSets = mapper.writeValueAsString(setRecords);
+        mvc.perform(delete(BASE + "/13").with(sessionUser(A)).with(csrf())).andExpect(status().isNoContent());
+        assertFalse(records.containsKey(13L));
+        assertTrue(records.containsKey(20L));
+        assertEquals(beforeSets, mapper.writeValueAsString(setRecords));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "null", "{", "[]",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"reps\":8}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":1e309,\"reps\":8}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":\"NaN\",\"reps\":8}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":-1,\"reps\":8}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5,\"reps\":0}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5,\"reps\":\"bad\"}"})
+    void invalidCreationReturns400WithoutWrites(String json) throws Exception {
+        mvc.perform(post(BASE).with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+        verify(workouts, never()).save(any());
+        verify(sets, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "null", "{\"exerciseId\":0,\"workoutDate\":\"2026-11-16\"}",
+            "{\"exerciseId\":2}", "{\"workoutDate\":\"2026-11-16\"}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-02-30\"}",
+            "{\"exerciseId\":2,\"workoutDate\":\"invalid\"}"})
+    void invalidParentFieldsReturn400OnPostAndPut(String json) throws Exception {
+        String before = snapshot();
+        mvc.perform(post(BASE).with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put(BASE + "/13").with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest());
+        assertEquals(before, snapshot());
+    }
+
+    @Test
+    void unknownCatalogExerciseRetainsUseful404OnCreateAndDependencyFreeUpdate() throws Exception {
+        mvc.perform(post(BASE).with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(CREATE.replace("\"exerciseId\":2", "\"exerciseId\":999")))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.message").value("Exercise not found with id: 999"));
+        mvc.perform(put(BASE + "/13").with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(UPDATE.replace("\"exerciseId\":2", "\"exerciseId\":999")))
+                .andExpect(status().isNotFound());
+        verify(workouts, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GET, ''", "GET, /10", "GET, /history", "POST, ''", "PUT, /10", "DELETE, /10"})
+    void anonymousRequestsAre401WithValidCsrf(String method, String suffix) throws Exception {
+        mvc.perform(request(HttpMethod.valueOf(method), BASE + suffix).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
+        verifyNoInteractions(workouts, sets, users, exercises);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POST, ''", "PUT, /10", "DELETE, /10"})
+    void missingAndInvalidCsrfAre403WithOrWithoutAuthentication(String method, String suffix) throws Exception {
+        for (boolean authenticated : List.of(false, true)) {
+            for (boolean invalidToken : List.of(false, true)) {
+                var request = request(HttpMethod.valueOf(method), BASE + suffix)
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE);
+                if (authenticated) request.with(sessionUser(A));
+                if (invalidToken) request.with(csrf().useInvalidToken());
+                mvc.perform(request).andExpect(status().isForbidden());
+            }
+        }
+        verifyNoInteractions(workouts, sets, users, exercises);
+    }
+
+    private boolean ownedBy(WorkoutLog log, Long userId) {
+        return log.getUser() != null && userId.equals(log.getUser().getId());
+    }
+
+    private Optional<WorkoutLog> ownedRecord(Long id, Long userId) {
+        return Optional.ofNullable(records.get(id)).filter(log -> ownedBy(log, userId));
+    }
+
+    private String snapshot() throws Exception {
+        return mapper.writeValueAsString(records) + mapper.writeValueAsString(setRecords);
     }
 }

@@ -1,8 +1,12 @@
 package com.gymtracker.service;
 
 import com.gymtracker.dto.WorkoutLogRequest;
+import com.gymtracker.dto.WorkoutLogUpdateRequest;
 import com.gymtracker.dto.WorkoutResponse;
+import com.gymtracker.dto.WorkoutRequest;
+import com.gymtracker.dto.WorkoutSubmissionRequest;
 import com.gymtracker.exception.BadRequestException;
+import com.gymtracker.exception.ConflictException;
 import com.gymtracker.exception.ResourceNotFoundException;
 import com.gymtracker.model.Exercise;
 import com.gymtracker.model.ExerciseSet;
@@ -12,170 +16,301 @@ import com.gymtracker.repository.ExerciseRepository;
 import com.gymtracker.repository.ExerciseSetRepository;
 import com.gymtracker.repository.UserRepository;
 import com.gymtracker.repository.WorkoutLogRepository;
+import com.gymtracker.security.SessionUser;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class WorkoutLogServiceTest {
 
-    @Mock
-    private WorkoutLogRepository workoutLogRepository;
-
-    @Mock
-    private UserRepository userRepository;
-
-    @Mock
-    private ExerciseRepository exerciseRepository;
-
-    @Mock
-    private ExerciseSetRepository exerciseSetRepository;
-
-    @InjectMocks
-    private WorkoutLogService workoutLogService;
-
-    private User sampleUser;
-    private Exercise sampleExercise;
+    private static final LocalDate DATE = LocalDate.of(2026, 11, 16);
+    @Mock private WorkoutLogRepository workouts;
+    @Mock private UserRepository users;
+    @Mock private ExerciseRepository exercises;
+    @Mock private ExerciseSetRepository sets;
+    @InjectMocks private WorkoutLogService service;
+    private User owner;
+    private Exercise exercise;
 
     @BeforeEach
     void setUp() {
-        sampleUser = new User(1L, "john", "john@example.com", "password");
-        sampleExercise = new Exercise(10L, "Bench Press", "Chest");
+        owner = new User(41L, "alice", "alice@example.com", "synthetic");
+        exercise = new Exercise(2L, "Squat", "Legs");
+        authenticate(new SessionUser(owner.getId(), owner.getUsername(), owner.getEmail()));
+    }
+
+    @AfterEach
+    void clearContext() { SecurityContextHolder.clearContext(); }
+
+    @Test
+    void listAndGetUseSessionOwnerAndNeverGlobalQueries() {
+        WorkoutLog log = record(10L);
+        when(workouts.findByUser_Id(41L)).thenReturn(List.of(log));
+        when(workouts.findByIdAndUser_Id(10L, 41L)).thenReturn(Optional.of(log));
+        assertEquals(List.of(log), service.getAllWorkoutLogs());
+        assertSame(log, service.getWorkoutLogById(10L));
+        verify(workouts, never()).findAll();
+        verify(workouts, never()).findById(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void initialSetAndWorkoutShareOneTransactionThatRollsBackIfSetSaveFails(boolean failSetSave) {
+        PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+        SimpleTransactionStatus transaction = new SimpleTransactionStatus();
+        when(manager.getTransaction(any())).thenReturn(transaction);
+        ProxyFactory factory = new ProxyFactory(service);
+        factory.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
+        WorkoutLogService transactional = (WorkoutLogService) factory.getProxy();
+        when(users.findById(41L)).thenReturn(Optional.of(owner));
+        when(exercises.findById(2L)).thenReturn(Optional.of(exercise));
+        when(workouts.save(any(WorkoutLog.class))).thenAnswer(invocation -> {
+            WorkoutLog log = invocation.getArgument(0);
+            assertNull(log.getId());
+            assertSame(owner, log.getUser());
+            log.setId(100L);
+            return log;
+        });
+        when(sets.save(any(ExerciseSet.class))).thenAnswer(invocation -> {
+            ExerciseSet set = invocation.getArgument(0);
+            assertNull(set.getId());
+            assertEquals(100L, set.getWorkoutLog().getId());
+            assertSame(owner, set.getWorkoutLog().getUser());
+            assertEquals(1, set.getSetNumber());
+            assertEquals(59.5, set.getWeight());
+            assertEquals(8, set.getReps());
+            if (failSetSave) throw new DataIntegrityViolationException("synthetic set failure");
+            set.setId(200L);
+            return set;
+        });
+
+        if (failSetSave) {
+            assertThrows(DataIntegrityViolationException.class, () -> transactional.submitWorkout(validRequest()));
+            verify(manager).rollback(transaction);
+            verify(manager, never()).commit(any());
+        } else {
+            WorkoutResponse response = transactional.submitWorkout(validRequest());
+            assertEquals(100L, response.getId());
+            assertEquals(200L, response.getExerciseSetId());
+            assertEquals("Squat", response.getExerciseName());
+            assertEquals(DATE, response.getWorkoutDate());
+            verify(manager).commit(transaction);
+            verify(manager, never()).rollback(any());
+        }
+        verify(manager).getTransaction(argThat(definition -> !definition.isReadOnly()
+                && definition.getPropagationBehavior() == TransactionDefinition.PROPAGATION_REQUIRED));
+        var order = inOrder(workouts, sets);
+        order.verify(workouts).save(any(WorkoutLog.class));
+        order.verify(sets).save(any(ExerciseSet.class));
     }
 
     @Test
-    void submitWorkout_success() {
-        LocalDate now = LocalDate.now();
-        WorkoutLogRequest request = new WorkoutLogRequest(10L, now, 80.0, 10);
+    void historyQueriesThroughOwnedParentAndSortsNewestFirstWithNullDatesLast() {
+        WorkoutLog dated = record(10L);
+        WorkoutLog older = new WorkoutLog(11L, owner, exercise, DATE.minusDays(1));
+        WorkoutLog undated = new WorkoutLog(12L, owner, exercise, null);
+        when(sets.findByWorkoutLog_User_Id(41L)).thenReturn(List.of(
+                new ExerciseSet(203L, undated, 1, 50.0, 5), new ExerciseSet(202L, older, 1, 55.0, 6),
+                new ExerciseSet(201L, dated, 1, 59.5, 8)));
+        List<WorkoutResponse> history = service.getWorkoutHistory();
+        assertEquals(List.of(201L, 202L, 203L), history.stream().map(WorkoutResponse::getExerciseSetId).toList());
+        assertEquals(59.5, history.get(0).getWeight());
+        assertNull(history.get(2).getWorkoutDate());
+        verify(sets, never()).findAll();
+    }
 
-        WorkoutLog savedLog = new WorkoutLog(100L, sampleUser, sampleExercise, now);
-        ExerciseSet savedSet = new ExerciseSet(50L, savedLog, 1, 80.0, 10);
+    @ParameterizedTest
+    @ValueSource(longs = {20L, 30L, 999L})
+    void missingForeignAndOwnerlessWorkoutsHaveSameErrorBeforeAnyMutation(Long id) {
+        when(workouts.findByIdAndUser_Id(id, 41L)).thenReturn(Optional.empty());
+        when(workouts.findOwnedForUpdate(id, 41L)).thenReturn(Optional.empty());
+        assertEquals("Workout log not found", assertThrows(ResourceNotFoundException.class,
+                () -> service.getWorkoutLogById(id)).getMessage());
+        assertEquals("Workout log not found", assertThrows(ResourceNotFoundException.class,
+                () -> service.updateWorkoutLog(id, new WorkoutLogUpdateRequest(2L, DATE))).getMessage());
+        assertEquals("Workout log not found", assertThrows(ResourceNotFoundException.class,
+                () -> service.deleteWorkoutLog(id)).getMessage());
+        verify(workouts, never()).save(any());
+        verify(workouts, never()).delete(any());
+        verifyNoInteractions(sets, exercises, users);
+    }
 
-        when(userRepository.findById(1L)).thenReturn(Optional.of(sampleUser));
-        when(exerciseRepository.findById(10L)).thenReturn(Optional.of(sampleExercise));
-        when(workoutLogRepository.save(any(WorkoutLog.class))).thenReturn(savedLog);
-        when(exerciseSetRepository.save(any(ExerciseSet.class))).thenReturn(savedSet);
+    @ParameterizedTest
+    @MethodSource("invalidCreateRequests")
+    void invalidCreateCannotWriteAnything(WorkoutLogRequest request) {
+        assertThrows(BadRequestException.class, () -> service.submitWorkout(request));
+        verifyNoInteractions(workouts, sets, users, exercises);
+    }
 
-        WorkoutResponse response = workoutLogService.submitWorkout(request);
-
-        assertNotNull(response);
-        assertEquals(100L, response.getId());
-        assertEquals(now, response.getWorkoutDate());
-        assertEquals(80.0, response.getWeight());
-        assertEquals(10, response.getReps());
-        assertEquals(1, response.getSetNumber());
-        assertEquals("Bench Press", response.getExercise().getName());
-
-        ArgumentCaptor<ExerciseSet> setCaptor = ArgumentCaptor.forClass(ExerciseSet.class);
-        verify(exerciseSetRepository).save(setCaptor.capture());
-        ExerciseSet capturedSet = setCaptor.getValue();
-        assertEquals(1, capturedSet.getSetNumber());
-        assertEquals(80.0, capturedSet.getWeight());
-        assertEquals(10, capturedSet.getReps());
+    static Stream<WorkoutLogRequest> invalidCreateRequests() {
+        return Stream.of(null, new WorkoutLogRequest(null, DATE, 59.5, 8), new WorkoutLogRequest(0L, DATE, 59.5, 8),
+                new WorkoutLogRequest(-1L, DATE, 59.5, 8), new WorkoutLogRequest(2L, null, 59.5, 8),
+                new WorkoutLogRequest(2L, DATE, null, 8), new WorkoutLogRequest(2L, DATE, -0.1, 8),
+                new WorkoutLogRequest(2L, DATE, Double.NaN, 8),
+                new WorkoutLogRequest(2L, DATE, Double.POSITIVE_INFINITY, 8),
+                new WorkoutLogRequest(2L, DATE, Double.NEGATIVE_INFINITY, 8),
+                new WorkoutLogRequest(2L, DATE, 59.5, null), new WorkoutLogRequest(2L, DATE, 59.5, 0),
+                new WorkoutLogRequest(2L, DATE, 59.5, -1));
     }
 
     @Test
-    void submitWorkout_userNotFound_throwsResourceNotFoundException() {
-        WorkoutLogRequest request = new WorkoutLogRequest(10L, LocalDate.now(), 80.0, 10);
-        when(userRepository.findById(1L)).thenReturn(Optional.empty());
-
-        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class, () ->
-                workoutLogService.submitWorkout(request));
-
-        assertEquals("User not found with id: 1", ex.getMessage());
-        verify(exerciseRepository, never()).findById(any());
-        verify(workoutLogRepository, never()).save(any());
+    void missingExerciseOrStaleSessionCannotWriteWorkoutOrSet() {
+        when(users.findById(41L)).thenReturn(Optional.empty());
+        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> service.submitWorkout(validRequest()));
+        when(users.findById(41L)).thenReturn(Optional.of(owner));
+        when(exercises.findById(2L)).thenReturn(Optional.empty());
+        assertEquals("Exercise not found with id: 2", assertThrows(ResourceNotFoundException.class,
+                () -> service.submitWorkout(validRequest())).getMessage());
+        verifyNoInteractions(workouts, sets);
     }
 
     @Test
-    void submitWorkout_exerciseNotFound_throwsResourceNotFoundException() {
-        WorkoutLogRequest request = new WorkoutLogRequest(10L, LocalDate.now(), 80.0, 10);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(sampleUser));
-        when(exerciseRepository.findById(10L)).thenReturn(Optional.empty());
-
-        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class, () ->
-                workoutLogService.submitWorkout(request));
-
-        assertEquals("Exercise not found with id: 10", ex.getMessage());
-        verify(workoutLogRepository, never()).save(any());
+    void legacyRequestAliasesDiscardOwnerArguments() {
+        when(users.findById(41L)).thenReturn(Optional.of(owner));
+        when(exercises.findById(2L)).thenReturn(Optional.of(exercise));
+        when(workouts.save(any(WorkoutLog.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(sets.save(any(ExerciseSet.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        for (WorkoutLogRequest request : List.of(new WorkoutLogRequest(82L, 2L, DATE, 59.5, 8),
+                new WorkoutRequest(82L, 2L, DATE, 59.5, 8),
+                new WorkoutSubmissionRequest(82L, 2L, DATE, 59.5, 8))) {
+            assertSame(owner, service.submitWorkout(request).getUser());
+        }
+        verify(users, never()).findById(82L);
     }
 
     @Test
-    void submitWorkout_missingExerciseId_throwsBadRequestException() {
-        WorkoutLogRequest request = new WorkoutLogRequest(null, LocalDate.now(), 80.0, 10);
-        BadRequestException ex = assertThrows(BadRequestException.class, () ->
-                workoutLogService.submitWorkout(request));
-        assertEquals("Exercise ID is required", ex.getMessage());
+    void updateWithoutSetsPreservesIdAndOwnerAndUsesManagedCatalogExercise() {
+        WorkoutLog existing = record(10L);
+        Exercise changed = new Exercise(3L, "Bench", "Chest");
+        when(workouts.findOwnedForUpdate(10L, 41L)).thenReturn(Optional.of(existing));
+        when(exercises.findById(3L)).thenReturn(Optional.of(changed));
+        when(workouts.save(existing)).thenReturn(existing);
+        WorkoutLog result = service.updateWorkoutLog(10L, new WorkoutLogUpdateRequest(3L, DATE.plusDays(1)));
+        assertSame(owner, result.getUser());
+        assertEquals(10L, result.getId());
+        assertSame(changed, result.getExercise());
+        assertEquals(DATE.plusDays(1), result.getWorkoutDate());
+        verify(sets).existsByWorkoutLog_Id(10L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void changingExerciseOrDateWithSetsIs409AndDoesNotRelabelHistory(boolean changeExercise) {
+        WorkoutLog existing = record(10L);
+        when(workouts.findOwnedForUpdate(10L, 41L)).thenReturn(Optional.of(existing));
+        when(sets.existsByWorkoutLog_Id(10L)).thenReturn(true);
+        assertThrows(ConflictException.class, () -> service.updateWorkoutLog(10L,
+                new WorkoutLogUpdateRequest(changeExercise ? 3L : 2L, changeExercise ? DATE : DATE.plusDays(1))));
+        assertSame(owner, existing.getUser());
+        assertSame(exercise, existing.getExercise());
+        assertEquals(DATE, existing.getWorkoutDate());
+        verify(workouts, never()).save(any());
     }
 
     @Test
-    void submitWorkout_missingWorkoutDate_throwsBadRequestException() {
-        WorkoutLogRequest request = new WorkoutLogRequest(10L, null, 80.0, 10);
-        BadRequestException ex = assertThrows(BadRequestException.class, () ->
-                workoutLogService.submitWorkout(request));
-        assertEquals("Workout date is required", ex.getMessage());
+    void invalidUpdateCannotPartiallyMutateOrTransferOwnership() {
+        WorkoutLog existing = record(10L);
+        when(workouts.findOwnedForUpdate(10L, 41L)).thenReturn(Optional.of(existing));
+        WorkoutLogUpdateRequest ownership = new WorkoutLogUpdateRequest(3L, DATE.plusDays(1));
+        ownership.setUserId(null);
+        for (WorkoutLogUpdateRequest request : new WorkoutLogUpdateRequest[] {
+                null, ownership, new WorkoutLogUpdateRequest(null, DATE), new WorkoutLogUpdateRequest(0L, DATE),
+                new WorkoutLogUpdateRequest(2L, null)}) {
+            assertThrows(BadRequestException.class, () -> service.updateWorkoutLog(10L, request));
+        }
+        assertSame(owner, existing.getUser());
+        assertSame(exercise, existing.getExercise());
+        assertEquals(DATE, existing.getWorkoutDate());
+        verify(workouts, never()).save(any());
+        verifyNoInteractions(sets, exercises);
     }
 
     @Test
-    void submitWorkout_missingWeight_throwsBadRequestException() {
-        WorkoutLogRequest request = new WorkoutLogRequest(10L, LocalDate.now(), null, 10);
-        BadRequestException ex = assertThrows(BadRequestException.class, () ->
-                workoutLogService.submitWorkout(request));
-        assertEquals("Weight is required", ex.getMessage());
+    void deletionWithSetsIs409WithoutTouchingSetsOrDeletingWorkout() {
+        when(workouts.findOwnedForUpdate(10L, 41L)).thenReturn(Optional.of(record(10L)));
+        when(sets.existsByWorkoutLog_Id(10L)).thenReturn(true);
+        assertThrows(ConflictException.class, () -> service.deleteWorkoutLog(10L));
+        verify(workouts, never()).delete(any());
+        verify(sets, never()).delete(any());
+        verify(sets, never()).deleteById(any());
     }
 
     @Test
-    void submitWorkout_negativeWeight_throwsBadRequestException() {
-        WorkoutLogRequest request = new WorkoutLogRequest(10L, LocalDate.now(), -5.0, 10);
-        BadRequestException ex = assertThrows(BadRequestException.class, () ->
-                workoutLogService.submitWorkout(request));
-        assertEquals("Weight must be greater than or equal to 0", ex.getMessage());
+    void dependencyFreeDeletionUsesOwnedEntityAndFlushesConstraintChecks() {
+        WorkoutLog existing = record(10L);
+        when(workouts.findOwnedForUpdate(10L, 41L)).thenReturn(Optional.of(existing));
+        service.deleteWorkoutLog(10L);
+        var order = inOrder(workouts);
+        order.verify(workouts).delete(existing);
+        order.verify(workouts).flush();
+        verify(workouts, never()).deleteById(any());
+        verify(sets, never()).delete(any());
     }
 
     @Test
-    void submitWorkout_zeroReps_throwsBadRequestException() {
-        WorkoutLogRequest request = new WorkoutLogRequest(10L, LocalDate.now(), 50.0, 0);
-        BadRequestException ex = assertThrows(BadRequestException.class, () ->
-                workoutLogService.submitWorkout(request));
-        assertEquals("Reps must be greater than 0", ex.getMessage());
+    void databaseForeignKeyFailureIsTranslatedToControlled409() {
+        when(workouts.findOwnedForUpdate(10L, 41L)).thenReturn(Optional.of(record(10L)));
+        doThrow(new DataIntegrityViolationException("synthetic SQL details")).when(workouts).flush();
+        assertEquals("Workout cannot be deleted while dependent records exist",
+                assertThrows(ConflictException.class, () -> service.deleteWorkoutLog(10L)).getMessage());
     }
 
     @Test
-    void submitWorkout_nullRequest_throwsBadRequestException() {
-        BadRequestException ex = assertThrows(BadRequestException.class, () ->
-                workoutLogService.submitWorkout(null));
-        assertEquals("Request body cannot be null", ex.getMessage());
+    void everyServiceEntryPointRequiresAuthenticatedSessionUser() {
+        SecurityContextHolder.clearContext();
+        assertMethodsRejectIdentity();
+        authenticate("unexpected");
+        assertMethodsRejectIdentity();
+        authenticate(new SessionUser(null, "missing-id", "missing@example.com"));
+        assertMethodsRejectIdentity();
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.unauthenticated(
+                new SessionUser(41L, "alice", "alice@example.com"), null));
+        assertMethodsRejectIdentity();
+        verifyNoInteractions(workouts, sets, users, exercises);
     }
 
-    @Test
-    void getWorkoutHistory_returnsList() {
-        LocalDate date = LocalDate.of(2026, 10, 10);
-        WorkoutLog log = new WorkoutLog(1L, sampleUser, sampleExercise, date);
-        ExerciseSet set = new ExerciseSet(2L, log, 1, 75.0, 12);
+    private void assertMethodsRejectIdentity() {
+        assertThrows(AuthenticationCredentialsNotFoundException.class, service::getAllWorkoutLogs);
+        assertThrows(AuthenticationCredentialsNotFoundException.class, service::getWorkoutHistory);
+        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> service.getWorkoutLogById(10L));
+        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> service.submitWorkout(validRequest()));
+        assertThrows(AuthenticationCredentialsNotFoundException.class,
+                () -> service.updateWorkoutLog(10L, new WorkoutLogUpdateRequest(2L, DATE)));
+        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> service.deleteWorkoutLog(10L));
+    }
 
-        when(exerciseSetRepository.findAll()).thenReturn(java.util.List.of(set));
-
-        java.util.List<WorkoutResponse> history = workoutLogService.getWorkoutHistory();
-
-        assertEquals(1, history.size());
-        assertEquals("Bench Press", history.get(0).getExerciseName());
-        assertEquals(date, history.get(0).getWorkoutDate());
-        assertEquals(75.0, history.get(0).getWeight());
-        assertEquals(12, history.get(0).getReps());
+    private WorkoutLog record(Long id) { return new WorkoutLog(id, owner, exercise, DATE); }
+    private WorkoutLogRequest validRequest() { return new WorkoutLogRequest(2L, DATE, 59.5, 8); }
+    private void authenticate(Object principal) {
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                principal, null, AuthorityUtils.createAuthorityList("ROLE_USER")));
     }
 }
