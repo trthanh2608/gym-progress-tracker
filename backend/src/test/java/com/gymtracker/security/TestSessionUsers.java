@@ -11,8 +11,12 @@ public final class TestSessionUsers {
     private TestSessionUsers() { }
 
     public static RequestPostProcessor sessionUser() {
+        return sessionUser(new SessionUser(1L, "student", "student@example.com"));
+    }
+
+    public static RequestPostProcessor sessionUser(SessionUser principal) {
         return authentication(UsernamePasswordAuthenticationToken.authenticated(
-                new SessionUser(1L, "student", "student@example.com"), null,
+                principal, null,
                 AuthorityUtils.createAuthorityList("ROLE_USER")));
     }
 }

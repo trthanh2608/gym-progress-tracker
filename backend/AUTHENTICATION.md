@@ -204,9 +204,53 @@ Verification for Task 2.3.2.1:
 - Maven compile and `git diff --check`: passed.
 - Frontend files were unchanged, so frontend lint/build were not required.
 
+## Task 2.3.2.2: body-weight ownership
+
+Every public `BodyWeightLogService` operation now obtains the authenticated `SessionUser.id()` from Spring Security's `SecurityContextHolder`. Missing, unauthenticated, or unexpected principals are rejected even when the service is called directly. There is no owner-ID argument that an HTTP client can supply, and the demo-user fallback was removed.
+
+- Listing uses `findByUser_IdOrderByLogDateDesc`, retaining newest-first ordering and returning `[]` when there are no owned records.
+- GET by ID, PUT, and DELETE use `findByIdAndUser_Id`. Missing, foreign-owned, and null-owner records produce the same JSON `404` with `Body weight log not found`.
+- POST and PUT accept `BodyWeightLogRequest`, containing only weight and date. JSON `id`, `userId`, and `user` are ignored. POST constructs a new entity with no ID and assigns the session user on the server. PUT changes only weight and date on the owned entity; it preserves the ID and owner. DELETE deletes the entity returned by the ownership-scoped query.
+- Both writes require a finite, positive weight and a non-null valid date. Validation occurs in the service before changing entity fields; malformed JSON/calendar dates return the existing safe `400` response. Decimal weights are preserved. Write operations are transactional.
+- React's `{weight, logDate}` payload and successful responses remain compatible. `measurementDate` and `date` remain accepted date aliases; response `id`, `weight`, `logDate`, `measurementDate`, and `user` fields remain available. A missing GET now returns `404` instead of `200` with `null`; PUT/DELETE failures now return useful JSON error bodies.
+
+The controller tests exercise real filters, controllers, and the service against mocked repositories with two synthetic users and a null-owner record. Service tests verify the scoped repository calls and rejection of direct unauthenticated calls. Automated tests never connect to MySQL. No entity mapping, schema, or existing records were changed or transferred.
+
+Verification for Task 2.3.2.2: **59 body-weight tests passed**; the focused run including password-exposure regression tests passed **79 tests**. The complete backend suite passed **238 tests**, with zero failures/errors/skips. Maven compile and `git diff --check` passed. Frontend files were unchanged, so frontend lint/build were not required.
+
+### Manual check with two accounts
+
+Use separate browser profiles (or a normal window and an incognito window) for disposable accounts A and B, so their session cookies are separate. Use only records created for this check.
+
+1. Register and sign in as A in the first profile and B in the second. Confirm each account through `/api/auth/me`. Create a weight entry in each using the existing form, and note each new record's ID from the browser Network panel.
+2. Refresh each history. Each account should see only its own records; a new account should see an empty history. Verify a decimal such as `59.5` and the selected date.
+3. In A's browser console, define the following helper. It sends A's cookie and retrieves a fresh CSRF token for every write:
+
+   ```javascript
+   async function weightRequest(method, suffix = '', body) {
+     const base = 'http://localhost:8080/api';
+     const headers = {};
+     if (method !== 'GET') {
+       const csrf = await fetch(`${base}/auth/csrf`, {credentials: 'include', cache: 'no-store'})
+         .then(response => response.json());
+       headers[csrf.headerName] = csrf.token;
+     }
+     if (body !== undefined) headers['Content-Type'] = 'application/json';
+     const response = await fetch(`${base}/body-weight-logs${suffix}`, {
+       method, headers, credentials: 'include',
+       body: body === undefined ? undefined : JSON.stringify(body),
+     });
+     return {status: response.status, body: await response.text()};
+   }
+   ```
+
+4. Replace `B_RECORD_ID` with B's newly created record ID. As A, call `weightRequest('GET', '/B_RECORD_ID')`, `weightRequest('PUT', '/B_RECORD_ID', {weight: 59.5, logDate: '2026-11-16'})`, and `weightRequest('DELETE', '/B_RECORD_ID')`. All should return the same generic `404`. Refresh B's history to confirm its entry is unchanged. Repeat with an unused record ID.
+5. Substitute B's numeric record and user IDs, then as A, POST `{weight: 59.5, logDate: '2026-11-16', id: B_RECORD_ID, userId: B_USER_ID, user: {id: B_USER_ID}}`. Expect `201` with a new record ID and A as owner. PUT that new A-owned record with B's user fields included; it must remain A-owned. GET and DELETE that A-owned test record should succeed (`200` and `204`). Never use a pre-existing real record for these checks.
+6. Try zero/negative weight or an invalid date; expect `400`. Log out and repeat a GET; expect `401`. An anonymous write with a fresh CSRF token should return `401`; a write without a valid CSRF token should return `403`.
+
 ## Remaining security work and next task
 
-**Ownership enforcement is still required before exposing real user data.** Authenticated User A can still read, update, or delete User B's records. Some services still use a demo user or accept client-supplied user associations; ownership must eventually be derived from `SessionUser.id()`. Related responses can still disclose other users' public details, including email. Task 2.3.2.1 changes no business services, repositories, entity relationships, schema, or records.
+**Ownership enforcement remains required for workouts, exercise sets, nutrition, and exercise progress before exposing real user data.** Those APIs may still allow authenticated User A to access User B's records or disclose other users' public details, including email. Their services may still use demo-user defaults or accept client-supplied user associations. Body-weight ownership is enforced, while old null-owner records remain inaccessible to ordinary users without being changed or reassigned.
 
 Next, implement ownership checks and cross-user denial tests. Account reset/verification, rate limiting or other brute-force controls, and deployment hardening remain separate work. The previously documented dependency-update work also remains outside this authorization task.
 

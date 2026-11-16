@@ -5,6 +5,7 @@ import com.gymtracker.security.LoginAuthenticationProvider;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gymtracker.dto.WorkoutLogRequest;
+import com.gymtracker.dto.BodyWeightLogRequest;
 import com.gymtracker.dto.WorkoutResponse;
 import com.gymtracker.model.BodyWeightLog;
 import com.gymtracker.model.Exercise;
@@ -124,10 +125,10 @@ class UserPasswordExposureTest {
                 .thenReturn(Optional.of(nutritionLog));
 
         when(bodyWeightLogService.getAllBodyWeightLogs()).thenReturn(List.of(bodyWeightLog));
-        when(bodyWeightLogService.getBodyWeightLogById(30L)).thenReturn(Optional.of(bodyWeightLog));
-        when(bodyWeightLogService.createBodyWeightLog(any(BodyWeightLog.class))).thenReturn(bodyWeightLog);
-        when(bodyWeightLogService.updateBodyWeightLog(eq(30L), any(BodyWeightLog.class)))
-                .thenReturn(Optional.of(bodyWeightLog));
+        when(bodyWeightLogService.getBodyWeightLogById(30L)).thenReturn(bodyWeightLog);
+        when(bodyWeightLogService.createBodyWeightLog(any(BodyWeightLogRequest.class))).thenReturn(bodyWeightLog);
+        when(bodyWeightLogService.updateBodyWeightLog(eq(30L), any(BodyWeightLogRequest.class)))
+                .thenReturn(bodyWeightLog);
     }
 
     @ParameterizedTest(name = "{0} {1} omits passwords and preserves public user fields")
