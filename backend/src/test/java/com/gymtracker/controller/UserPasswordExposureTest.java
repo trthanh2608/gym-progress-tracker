@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gymtracker.dto.WorkoutLogRequest;
 import com.gymtracker.dto.BodyWeightLogRequest;
+import com.gymtracker.dto.NutritionLogRequest;
 import com.gymtracker.dto.WorkoutResponse;
 import com.gymtracker.model.BodyWeightLog;
 import com.gymtracker.model.Exercise;
@@ -119,10 +120,10 @@ class UserPasswordExposureTest {
                 .thenReturn(Optional.of(exerciseSet));
 
         when(nutritionLogService.getAllNutritionLogs()).thenReturn(List.of(nutritionLog));
-        when(nutritionLogService.getNutritionLogById(20L)).thenReturn(Optional.of(nutritionLog));
-        when(nutritionLogService.createNutritionLog(any(NutritionLog.class))).thenReturn(nutritionLog);
-        when(nutritionLogService.updateNutritionLog(eq(20L), any(NutritionLog.class)))
-                .thenReturn(Optional.of(nutritionLog));
+        when(nutritionLogService.getNutritionLogById(20L)).thenReturn(nutritionLog);
+        when(nutritionLogService.createNutritionLog(any(NutritionLogRequest.class))).thenReturn(nutritionLog);
+        when(nutritionLogService.updateNutritionLog(eq(20L), any(NutritionLogRequest.class)))
+                .thenReturn(nutritionLog);
 
         when(bodyWeightLogService.getAllBodyWeightLogs()).thenReturn(List.of(bodyWeightLog));
         when(bodyWeightLogService.getBodyWeightLogById(30L)).thenReturn(bodyWeightLog);
@@ -131,7 +132,7 @@ class UserPasswordExposureTest {
                 .thenReturn(bodyWeightLog);
     }
 
-    @ParameterizedTest(name = "{0} {1} omits passwords and preserves public user fields")
+    @ParameterizedTest(name = "{0} {1} omits passwords and preserves expected response fields")
     @MethodSource("userResponseEndpoints")
     void apiResponses_omitPasswordsAtEveryDepth(String method, String path, int expectedStatus)
             throws Exception {
@@ -149,6 +150,17 @@ class UserPasswordExposureTest {
         // Search recursively, including users repeated inside WorkoutResponse and its sets.
         assertTrue(response.findValues("password").isEmpty(),
                 "API responses must omit password fields at every nesting level");
+        if (path.startsWith("/api/nutrition-logs")) {
+            JsonNode log = response.isArray() ? response.get(0) : response;
+            assertEquals(6, log.size(), "Nutrition responses expose only the ID, date, and four nutrition values");
+            assertEquals(20L, log.path("id").asLong());
+            assertEquals("2026-10-17", log.path("logDate").asText());
+            assertEquals(2100.0, log.path("calories").asDouble());
+            assertEquals(120.0, log.path("protein").asDouble());
+            assertEquals(250.0, log.path("carbs").asDouble());
+            assertEquals(70.0, log.path("fat").asDouble());
+            return;
+        }
         List<JsonNode> users = response.findParents("username");
         assertTrue(!users.isEmpty(), "The response must still contain user details");
         for (JsonNode user : users) {

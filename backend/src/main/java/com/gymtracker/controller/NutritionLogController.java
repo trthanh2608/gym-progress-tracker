@@ -1,6 +1,7 @@
 package com.gymtracker.controller;
 
-import com.gymtracker.model.NutritionLog;
+import com.gymtracker.dto.NutritionLogRequest;
+import com.gymtracker.dto.NutritionLogResponse;
 import com.gymtracker.service.NutritionLogService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -13,7 +14,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/nutrition-logs")
@@ -26,35 +26,28 @@ public class NutritionLogController {
     }
 
     @GetMapping
-    public List<NutritionLog> getAllNutritionLogs() {
-        return nutritionLogService.getAllNutritionLogs();
+    public List<NutritionLogResponse> getAllNutritionLogs() {
+        return nutritionLogService.getAllNutritionLogs().stream().map(NutritionLogResponse::from).toList();
     }
 
     @GetMapping("/{id}")
-    public Optional<NutritionLog> getNutritionLogById(@PathVariable Long id) {
-        return nutritionLogService.getNutritionLogById(id);
+    public NutritionLogResponse getNutritionLogById(@PathVariable Long id) {
+        return NutritionLogResponse.from(nutritionLogService.getNutritionLogById(id));
     }
 
     @PostMapping
-    public NutritionLog createNutritionLog(@RequestBody NutritionLog nutritionLog) {
-        return nutritionLogService.createNutritionLog(nutritionLog);
+    public NutritionLogResponse createNutritionLog(@RequestBody NutritionLogRequest request) {
+        return NutritionLogResponse.from(nutritionLogService.createNutritionLog(request));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<NutritionLog> updateNutritionLog(@PathVariable Long id, @RequestBody NutritionLog nutritionLog) {
-        Optional<NutritionLog> updatedNutritionLog = nutritionLogService.updateNutritionLog(id, nutritionLog);
-        if (updatedNutritionLog.isPresent()) {
-            return ResponseEntity.ok(updatedNutritionLog.get());
-        }
-        return ResponseEntity.notFound().build();
+    public NutritionLogResponse updateNutritionLog(@PathVariable Long id, @RequestBody NutritionLogRequest request) {
+        return NutritionLogResponse.from(nutritionLogService.updateNutritionLog(id, request));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteNutritionLog(@PathVariable Long id) {
-        boolean deleted = nutritionLogService.deleteNutritionLog(id);
-        if (deleted) {
-            return ResponseEntity.noContent().build();
-        }
-        return ResponseEntity.notFound().build();
+        nutritionLogService.deleteNutritionLog(id);
+        return ResponseEntity.noContent().build();
     }
 }

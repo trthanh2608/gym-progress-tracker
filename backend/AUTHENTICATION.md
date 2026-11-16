@@ -248,9 +248,61 @@ Use separate browser profiles (or a normal window and an incognito window) for d
 5. Substitute B's numeric record and user IDs, then as A, POST `{weight: 59.5, logDate: '2026-11-16', id: B_RECORD_ID, userId: B_USER_ID, user: {id: B_USER_ID}}`. Expect `201` with a new record ID and A as owner. PUT that new A-owned record with B's user fields included; it must remain A-owned. GET and DELETE that A-owned test record should succeed (`200` and `204`). Never use a pre-existing real record for these checks.
 6. Try zero/negative weight or an invalid date; expect `400`. Log out and repeat a GET; expect `401`. An anonymous write with a fresh CSRF token should return `401`; a write without a valid CSRF token should return `403`.
 
+## Task 2.3.2.3: nutrition ownership
+
+Nutrition uses the same service-level identity and ownership pattern as body weight. Every public `NutritionLogService` operation obtains the authenticated `SessionUser.id()` from `SecurityContextHolder` and rejects missing, unauthenticated, or unexpected principals. There is no demo-user fallback or caller-supplied owner-ID argument.
+
+| Nutrition endpoint | Behavior |
+| --- | --- |
+| GET collection | `findByUser_IdOrderByLogDateDesc`; only owned records, newest first, or `200 []` |
+| GET by ID | `findByIdAndUser_Id`; returns only an owned record |
+| POST | Validates all fields, builds a fresh entity without an ID, and assigns the session user; retains the existing `200` success status |
+| PUT by ID | Loads an owned entity and changes only date, calories, protein, carbs, and fat after validation |
+| DELETE by ID | Loads an owned entity and deletes that entity; returns `204` |
+
+Missing, foreign-owned, and null-owner records have the same JSON `404`: `Nutrition log not found`. Writes are transactional. All four nutrition values are required, finite, and non-negative; zero and decimal values are valid. `logDate` is required, and malformed calendar dates return the existing safe `400` error. Validation happens before entity mutation, including for direct service calls.
+
+`NutritionLogRequest` accepts only editable fields and ignores JSON `id`, `userId`, and `user`. POST cannot use a supplied ID to overwrite existing data. PUT preserves the entity's original ID and owner. `NutritionLogResponse` exposes exactly `id`, `logDate`, `calories`, `protein`, `carbs`, and `fat`; no nested user, email, or credentials are serialized. This removes the previous unnecessary `user` object while preserving every field used by NutritionForm, NutritionHistory, and Dashboard. Missing GETs now return `404` instead of `200 null`, and PUT/DELETE failures have useful JSON error bodies.
+
+The previous nutrition repository used unsorted `findAll()` results. Both React nutrition consumers already sort newest-first; the new scoped query guarantees that same visible date order. Frontend files, body-weight ownership, authentication, CSRF, entity mappings, schema, and existing records are unchanged. Null-owner records are hidden without assigning them to anyone.
+
+Tests use the real security filters, controller, and service with mocked repositories and synthetic A/B/null-owner records. They cover cross-user isolation, matching generic 404s, spoofed owner/record IDs, immutable ownership, date/numeric validation, decimal and zero values, response privacy, direct service authentication checks, and CSRF. No automated test connects to real MySQL.
+
+Verification for Task 2.3.2.3: **108 nutrition tests passed** (76 controller/service HTTP cases and 32 service unit cases). The focused run including authorization and password-exposure regressions passed **171 tests**. The complete backend suite passed **346 tests**, with zero failures/errors/skips, including authentication and all 59 body-weight tests. Maven compile and `git diff --check` passed. Frontend files were unchanged, so frontend lint/build were not required.
+
+### Manual nutrition check with two accounts
+
+Use separate browser profiles for disposable accounts A and B, and use only new test records. Sign in through the existing UI, check each account with `/api/auth/me`, create a nutrition entry in each, and note the IDs in the browser Network panel. Their histories and latest-nutrition dashboard cards should reflect only their own data; a new account should have an empty history.
+
+In A's browser console, use this helper (it sends A's cookie and obtains fresh CSRF for each write):
+
+```javascript
+async function nutritionRequest(method, suffix = '', body) {
+  const base = 'http://localhost:8080/api';
+  const headers = {};
+  if (method !== 'GET') {
+    const csrf = await fetch(`${base}/auth/csrf`, {credentials: 'include', cache: 'no-store'})
+      .then(response => response.json());
+    headers[csrf.headerName] = csrf.token;
+  }
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(`${base}/nutrition-logs${suffix}`, {
+    method, headers, credentials: 'include',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return {status: response.status, body: await response.text()};
+}
+```
+
+1. Define `const entry = {logDate: '2026-11-16', calories: 2100.5, protein: 120.5, carbs: 250.5, fat: 70.5}`. Replace `B_RECORD_ID` with B's new numeric record ID. Call `nutritionRequest('GET', '/B_RECORD_ID')`, `nutritionRequest('PUT', '/B_RECORD_ID', entry)`, and `nutritionRequest('DELETE', '/B_RECORD_ID')`. All must return the same generic `404`; B's record must remain unchanged. Repeat with an unused ID.
+2. POST `{...entry, id: B_RECORD_ID, userId: B_USER_ID, user: {id: B_USER_ID}}`, substituting B's numeric record/user IDs. Expect `200` and a new record ID. The new record must appear only in A's history. PUT that A-owned record with the same spoofed fields; ownership must stay with A. It must remain inaccessible to B.
+3. As A, GET and DELETE A's newly created test record; expect `200` and `204`. Never use a pre-existing real record for destructive manual checks.
+4. Omit each required value in turn, try a negative number, or use an invalid date; expect `400`. Verify decimal values are retained and zero values are accepted.
+5. Log out and repeat GET; expect `401`. An anonymous write with a fresh valid CSRF token must return `401`; writes without valid CSRF must return `403`.
+
 ## Remaining security work and next task
 
-**Ownership enforcement remains required for workouts, exercise sets, nutrition, and exercise progress before exposing real user data.** Those APIs may still allow authenticated User A to access User B's records or disclose other users' public details, including email. Their services may still use demo-user defaults or accept client-supplied user associations. Body-weight ownership is enforced, while old null-owner records remain inaccessible to ordinary users without being changed or reassigned.
+**Ownership enforcement remains required for workouts, exercise sets, and exercise progress before exposing real user data.** Those APIs may still allow authenticated User A to access User B's records or disclose other users' public details, including email. Their services may still use demo-user defaults or accept client-supplied user associations. Body-weight and nutrition ownership are enforced, while their old null-owner records remain inaccessible to ordinary users without being changed or reassigned.
 
 Next, implement ownership checks and cross-user denial tests. Account reset/verification, rate limiting or other brute-force controls, and deployment hardening remain separate work. The previously documented dependency-update work also remains outside this authorization task.
 

@@ -2,6 +2,7 @@ package com.gymtracker.controller;
 
 import com.gymtracker.config.SecurityConfig;
 import com.gymtracker.model.Exercise;
+import com.gymtracker.model.NutritionLog;
 import com.gymtracker.security.LoginAuthenticationProvider;
 import com.gymtracker.service.BodyWeightLogService;
 import com.gymtracker.service.ExerciseService;
@@ -64,7 +65,10 @@ class EndpointAuthorizationTest {
                 .andExpect(jsonPath("$.message").value("Authentication required"));
         verifyNoInteractions(workouts, sets, nutrition, weights, exercises, users);
 
-        // Default empty service results still exercise the real mapped controllers.
+        // Nutrition now projects an entity to an explicit response DTO.
+        if (path.equals("/api/nutrition-logs/1")) {
+            when(nutrition.getNutritionLogById(1L)).thenReturn(new NutritionLog());
+        }
         mvc.perform(get(path).with(sessionUser())).andExpect(status().isOk());
     }
 
@@ -154,7 +158,6 @@ class EndpointAuthorizationTest {
     void authenticatedDeletesReachAllPrivateControllersWithValidCsrf() throws Exception {
         when(workouts.deleteWorkoutLog(1L)).thenReturn(true);
         when(sets.deleteExerciseSet(1L)).thenReturn(true);
-        when(nutrition.deleteNutritionLog(1L)).thenReturn(true);
 
         for (String family : List.of("workout-logs", "exercise-sets", "nutrition-logs", "body-weight-logs")) {
             mvc.perform(delete("/api/" + family + "/1").with(sessionUser()).with(csrf()))

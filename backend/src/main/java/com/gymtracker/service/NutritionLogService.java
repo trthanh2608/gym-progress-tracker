@@ -1,19 +1,24 @@
 package com.gymtracker.service;
 
-import com.gymtracker.model.NutritionLog;
-import com.gymtracker.repository.NutritionLogRepository;
-import org.springframework.stereotype.Service;
-import com.gymtracker.model.User;
-import com.gymtracker.repository.UserRepository;
+import com.gymtracker.dto.NutritionLogRequest;
+import com.gymtracker.exception.BadRequestException;
 import com.gymtracker.exception.ResourceNotFoundException;
+import com.gymtracker.model.NutritionLog;
+import com.gymtracker.model.User;
+import com.gymtracker.repository.NutritionLogRepository;
+import com.gymtracker.repository.UserRepository;
+import com.gymtracker.security.SessionUser;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 
 @Service
+@Transactional(readOnly = true)
 public class NutritionLogService {
-
-    private static final Long DEFAULT_USER_ID = 1L;
 
     private final NutritionLogRepository nutritionLogRepository;
     private final UserRepository userRepository;
@@ -24,42 +29,73 @@ public class NutritionLogService {
     }
 
     public List<NutritionLog> getAllNutritionLogs() {
-        return nutritionLogRepository.findAll();
+        return nutritionLogRepository.findByUser_IdOrderByLogDateDesc(currentUserId());
     }
 
-    public Optional<NutritionLog> getNutritionLogById(Long id) {
-        return nutritionLogRepository.findById(id);
+    public NutritionLog getNutritionLogById(Long id) {
+        return findOwnedLog(id, currentUserId());
     }
 
-    public NutritionLog createNutritionLog(NutritionLog nutritionLog) {
-        if (nutritionLog.getUser() == null) {
-            User user = userRepository.findById(DEFAULT_USER_ID)
-                    .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + DEFAULT_USER_ID));
-            nutritionLog.setUser(user);
+    @Transactional
+    public NutritionLog createNutritionLog(NutritionLogRequest request) {
+        Long userId = currentUserId();
+        validate(request);
+        User owner = userRepository.findById(userId)
+                .orElseThrow(() -> new AuthenticationCredentialsNotFoundException("Authentication required"));
+        // A new entity has no ID until persistence assigns it. JSON cannot choose its ID or owner.
+        return nutritionLogRepository.save(new NutritionLog(owner, request.getLogDate(), request.getCalories(),
+                request.getProtein(), request.getCarbs(), request.getFat()));
+    }
+
+    @Transactional
+    public NutritionLog updateNutritionLog(Long id, NutritionLogRequest request) {
+        NutritionLog existing = findOwnedLog(id, currentUserId());
+        validate(request);
+        existing.setLogDate(request.getLogDate());
+        existing.setCalories(request.getCalories());
+        existing.setProtein(request.getProtein());
+        existing.setCarbs(request.getCarbs());
+        existing.setFat(request.getFat());
+        return nutritionLogRepository.save(existing);
+    }
+
+    @Transactional
+    public void deleteNutritionLog(Long id) {
+        NutritionLog existing = findOwnedLog(id, currentUserId());
+        nutritionLogRepository.delete(existing);
+    }
+
+    private NutritionLog findOwnedLog(Long id, Long userId) {
+        // Do not disclose whether a missing result exists for another user or has no owner.
+        return nutritionLogRepository.findByIdAndUser_Id(id, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Nutrition log not found"));
+    }
+
+    private Long currentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof SessionUser user) || user.id() == null) {
+            throw new AuthenticationCredentialsNotFoundException("Authentication required");
         }
-        return nutritionLogRepository.save(nutritionLog);
+        return user.id();
     }
 
-    public Optional<NutritionLog> updateNutritionLog(Long id, NutritionLog updatedNutritionLog) {
-        Optional<NutritionLog> optionalNutritionLog = nutritionLogRepository.findById(id);
-        if (optionalNutritionLog.isPresent()) {
-            NutritionLog existingNutritionLog = optionalNutritionLog.get();
-            existingNutritionLog.setUser(updatedNutritionLog.getUser());
-            existingNutritionLog.setLogDate(updatedNutritionLog.getLogDate());
-            existingNutritionLog.setCalories(updatedNutritionLog.getCalories());
-            existingNutritionLog.setProtein(updatedNutritionLog.getProtein());
-            existingNutritionLog.setCarbs(updatedNutritionLog.getCarbs());
-            existingNutritionLog.setFat(updatedNutritionLog.getFat());
-            return Optional.of(nutritionLogRepository.save(existingNutritionLog));
+    private void validate(NutritionLogRequest request) {
+        if (request == null) {
+            throw new BadRequestException("Request body cannot be null");
         }
-        return Optional.empty();
+        if (request.getLogDate() == null) {
+            throw new BadRequestException("Log date is required");
+        }
+        validateNutrient(request.getCalories(), "Calories");
+        validateNutrient(request.getProtein(), "Protein");
+        validateNutrient(request.getCarbs(), "Carbs");
+        validateNutrient(request.getFat(), "Fat");
     }
 
-    public boolean deleteNutritionLog(Long id) {
-        if (nutritionLogRepository.existsById(id)) {
-            nutritionLogRepository.deleteById(id);
-            return true;
+    private void validateNutrient(Double value, String field) {
+        if (value == null || !Double.isFinite(value) || value < 0) {
+            throw new BadRequestException(field + " must be a finite number greater than or equal to 0");
         }
-        return false;
     }
 }
