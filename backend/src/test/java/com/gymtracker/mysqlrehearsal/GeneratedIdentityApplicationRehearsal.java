@@ -282,13 +282,16 @@ class GeneratedIdentityApplicationRehearsal {
     }
 
     abstract static class VerifiedApplication implements ApplicationContextInitializer<ConfigurableApplicationContext> {
+        static final String UNUSABLE_JDBC_URL = "jdbc:invalid:use-the-verified-mysql-test-bean";
+
         @Override
         public void initialize(ConfigurableApplicationContext context) {
             var env = context.getEnvironment();
+            String url = env.getProperty("spring.datasource.url");
             if (!"validate".equals(env.getProperty("spring.jpa.hibernate.ddl-auto"))
                     || !"never".equals(env.getProperty("spring.sql.init.mode"))
                     || !"false".equals(env.getProperty("spring.flyway.enabled"))
-                    || env.containsProperty("spring.datasource.url")) {
+                    || (url != null && !UNUSABLE_JDBC_URL.equals(url))) {
                 throw new IllegalStateException("Missing isolated Boot configuration or unexpected datasource URL");
             }
             try {

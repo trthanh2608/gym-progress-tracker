@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: jdbc:mysql://${GYM_CUTOVER_DB_HOST}:${GYM_CUTOVER_DB_PORT}/${GYM_CUTOVER_DB_SCHEMA}?sslMode=VERIFY_IDENTITY&connectionTimeZone=UTC&allowLoadLocalInfile=false
+    username: ${GYM_CUTOVER_DB_USER}
+    password: ${GYM_CUTOVER_DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    defer-datasource-initialization: false
+  sql:
+    init:
+      mode: never
+  flyway:
+    enabled: false
+    baseline-on-migrate: false
+    clean-disabled: true
+
+logging:
+  level:
+    com.gymtracker: INFO
+    org.hibernate.SQL: OFF
+    org.hibernate.orm.jdbc.bind: OFF
+    org.hibernate.orm.jdbc.extract: OFF
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: OFF

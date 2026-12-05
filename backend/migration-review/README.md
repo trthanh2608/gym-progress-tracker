@@ -1,5 +1,7 @@
 # Task 2.7.3A · Chuẩn bị migration MySQL
 
+Runbook hiện hành để duyệt nâng cấp `gym_tracker` là [Task 2.7.3G · Cutover Windows](DEVELOPMENT_CUTOVER_WINDOWS.md). Các đề xuất khóa nhị phân V2/V3 bên dưới là tài liệu lịch sử của Task A.
+
 ## Kiến trúc đề xuất
 
 | Thành phần | Phiên bản kiểm tra trong `pom.xml` và BOM của Spring Boot |

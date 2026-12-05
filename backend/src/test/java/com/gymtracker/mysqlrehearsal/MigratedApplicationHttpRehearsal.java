@@ -5,10 +5,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gymtracker.GymTrackerApplication;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 
@@ -31,7 +34,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         classes = {GymTrackerApplication.class, GeneratedIdentityApplicationRehearsal.RaceConfiguration.class},
-        properties = {"spring.config.location=classpath:/mysql-rehearsal/strategy-b-application.yml", "server.address=127.0.0.1"})
+        properties = {"spring.config.location=classpath:/application.yml", "server.address=127.0.0.1",
+                "spring.datasource.url=" + GeneratedIdentityApplicationRehearsal.VerifiedApplication.UNUSABLE_JDBC_URL})
+@ActiveProfiles("cutover")
 @ContextConfiguration(initializers = MigratedApplicationHttpRehearsal.HttpFixture.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class MigratedApplicationHttpRehearsal {
@@ -40,6 +45,7 @@ class MigratedApplicationHttpRehearsal {
 
     @LocalServerPort private int port;
     @Autowired private DataSource source;
+    @Autowired private ApplicationContext application;
     @Autowired private GeneratedIdentityApplicationRehearsal.RaceEncoder encoder;
 
     static class HttpFixture extends GeneratedIdentityApplicationRehearsal.VerifiedApplication {
@@ -47,6 +53,19 @@ class MigratedApplicationHttpRehearsal {
         DataSource prepare(VerifiedMysql mysql, Path staged) {
             return upgradeLegacy(mysql, staged, "upgrade_http");
         }
+    }
+
+    @Test
+    void cutoverProfileValidatesTheSchemaWithoutStartingFlywayOrSqlInitialization() {
+        var env = application.getEnvironment();
+        assertThat(env.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
+        assertThat(env.getProperty("spring.sql.init.mode")).isEqualTo("never");
+        assertThat(env.getProperty("spring.flyway.baseline-on-migrate", Boolean.class)).isFalse();
+        assertThat(env.getProperty("spring.flyway.clean-disabled", Boolean.class)).isTrue();
+        assertThat(env.getProperty("spring.jpa.show-sql", Boolean.class)).isFalse();
+        assertThat(application.getBeansOfType(Flyway.class)).isEmpty();
+        assertThat(MysqlFlywayRehearsal.history(new JdbcTemplate(source)))
+                .extracting(row -> row.get("version")).containsExactly("1", "2");
     }
 
     @Test
