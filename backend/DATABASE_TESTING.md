@@ -49,4 +49,4 @@ JDBC index metadata showed that `users.id` was the only uniquely indexed user co
 
 Docker was unavailable in the environment used for this task. This profile uses H2 and verifies application-level transaction boundaries, entity mappings, and repository behavior. MySQL-specific row locking, collations, SQL modes, and migration behavior require a separate disposable MySQL run.
 
-For Task 2.7.2, define the database constraints and intended case-insensitive account identity rules. Inventory existing duplicates and incomplete relationships in a backup or disposable copy before enforcing them. Pair database-backed uniqueness with a controlled registration conflict response and a concurrent-registration test. Keep deployment of schema changes in the planned migration task.
+`DatabaseConstraintIT` uses the same isolation and exercises current registration behavior and test-only constraints. The [Task 2.7.2 audit and migration plan](DATABASE_CONSTRAINTS.md) explains the findings and the checks needed before a MySQL migration.
