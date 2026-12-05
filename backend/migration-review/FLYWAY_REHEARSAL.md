@@ -53,4 +53,36 @@ Khi migration lỗi, người vận hành giữ luồng ghi đóng, kiểm tra `
 4. Triển khai writer và lookup dùng chung khóa, chạy backfill có thể tiếp tục theo lô, đối chiếu từng khóa với dữ liệu gốc rồi mới cho phép V3. Đặt Hibernate `ddl-auto=validate`, SQL init `never`, Flyway tự khởi động `false`, `baselineOnMigrate=false` và `cleanDisabled=true`.
 5. Kiểm tra checksum, lịch sử, khóa ngoại, dữ liệu mẫu thật đã được phép kiểm tra và các luồng đăng ký, đăng nhập, session/CSRF. Chạy hai đăng ký đồng thời, xác nhận `201`/`409`. Chỉ mở lại ghi khi mọi kiểm tra đạt và có phương án phục hồi đã diễn tập.
 
-**Task 2.7.3C.** Chốt quy tắc định danh phù hợp với tài khoản cũ từ bản sao đã duyệt. Thêm hai mapping và writer vào mã ứng dụng, dùng lookup theo khóa trong đăng nhập và đưa việc phân loại `409` ra ngoài biên giao dịch. Chuẩn bị backfill phiên bản triển khai có điểm dừng, baseline được duyệt và cách cấu hình Hibernate/Flyway rõ ràng. Thử qua cổng HTTP thật và qua Hibernate trên MySQL tương đương môi trường đích. Giữ việc nâng cấp database đang dùng là một quyết định phê duyệt riêng.
+## Task 2.7.3C · Kiểm tra tương thích định danh
+
+### Cách luồng cũ và bản thử so sánh tài khoản
+
+`RegistrationRequest` áp dụng `String.strip()` cho hai trường khi nhận dữ liệu. Username lưu kiểu chữ sau khi cắt khoảng trắng. Email được `RegistrationService` viết thường với `Locale.ROOT` trước khi lưu. `LoginAuthenticationProvider` cắt khoảng trắng username và gọi `findByUsernameIgnoreCase`. Spring Data JPA tạo phép so sánh `UPPER(username) = UPPER(?)`. Hai kiểm tra trùng khi đăng ký cũng dùng `IgnoreCase`. Kết quả còn phụ thuộc charset và collation của cột trong MySQL. [Quy tắc collation của MySQL](https://dev.mysql.com/doc/refman/8.0/en/charset-unicode-sets.html)
+
+Khóa **ứng viên** trong `RehearsalRegistration` dùng `strip()` → `toUpperCase(Locale.ROOT)` → UTF-8 cho username. Email đi qua `strip()` → `toLowerCase(Locale.ROOT)` → `toUpperCase(Locale.ROOT)` → UTF-8 để dùng cùng cách từ email nhận vào và email đã lưu. Đây là phép chuyển chữ hoa của Java, không phải Unicode case folding. Bản thử giữ dấu và dạng biểu diễn Unicode, từ chối chuỗi rỗng, UTF-16 lỗi và khóa dài hơn 2048 byte. `VARBINARY(2048)` là kích thước trong V2/V3 thử nghiệm. Giới hạn `@Size` hiện tại là 255 đơn vị UTF-16 cho username và 254 cho email. Giữ riêng giới hạn đầu vào và giới hạn byte của khóa, vì cả đổi kiểu chữ và mã hóa có thể tăng số byte. [Java 17 String](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/String.html)
+
+| Ví dụ Java 17 | Kết quả khóa ứng viên |
+| --- | --- |
+| `Alice`, `alice`, `ALICE`, `Alice` có khoảng trắng ở hai đầu | Cùng byte `ALICE`. `strip()` bỏ dấu cách ASCII, tab và `U+2003` ở hai đầu, giữ `NBSP` (`U+00A0`). |
+| `cafe`, `café`, `cafe` + `U+0301` | Ba khóa khác nhau. Dạng dựng sẵn và dạng dấu kết hợp giữ nguyên biểu diễn. |
+| `Straße`, `STRASSE` | Cùng byte `STRASSE`. `String.toUpperCase(Locale.ROOT)` biến `ß` thành hai ký tự `SS` ngay trong JVM, trước khi có truy vấn MySQL. |
+| `Straẞe` và `Straße` | Khác khóa username vì `ẞ` giữ nguyên khi viết hoa. Khóa email của hai dạng bằng nhau vì bước viết thường đổi `ẞ` thành `ß` trước. |
+| `İ`, `i`, `ı` | Khóa username `İ` tách khỏi `i`, còn `ı` và `i` đều thành `I`. Email chứa `İ` có thể có thêm dấu chấm kết hợp do bước viết thường. |
+
+### Bằng chứng chặn chuyển đổi
+
+Trên MySQL 8.0.46 cô lập với `utf8mb4_0900_ai_ci`, bộ thử dùng `RegistrationService`, `LoginAuthenticationProvider`, JPA repository và bộ lọc Spring Security thật. Tài khoản BCrypt tổng hợp `Café` đăng nhập được bằng `CAFE` và dạng dấu kết hợp. Luồng cũ cũng từ chối username `cafe` và email khác dấu đã được coi là trùng. Sau khi baseline, điền khóa thử nghiệm và chạy V3, nguyên mẫu khóa nhị phân vẫn cho `CAFÉ` đăng nhập đúng ID, nhưng trả `401` cho hai cách đăng nhập cũ. Nó cho phép một email khác dấu mà luồng JPA cũ đã từ chối. Kiểm tra trước và sau xác nhận ID, giá trị hiển thị, BCrypt và các dòng theo dõi mẫu vẫn giữ nguyên qua migration.
+
+Trong fixture, số nhóm trùng theo lookup cũ và số khóa trùng sau backfill đều bằng 0. Con số đó chỉ so các tài khoản hiện có với nhau. Nó không phát hiện một cách viết mà người dùng từng đăng nhập được nay trả `401`. Cần kiểm chứng quan hệ tương đương trên cấu hình MySQL đích hoặc có quyết định rõ ràng chấp nhận thay đổi cách đăng nhập. Task này giữ nguyên mã ứng dụng và chưa chốt khóa Java ở trên làm quy tắc cho tài khoản thật.
+
+Đã chạy trên Microsoft OpenJDK `17.0.21.1`. Kết quả đạt 8 ca MySQL/Flyway, 46 bài đăng ký/xác thực chạy tập trung, 446 bài backend và 14 bài H2. Maven compile và `git diff --check` đạt.
+
+### Điều kiện tiếp tục và chạy migration đã duyệt
+
+1. Giữ hành vi định danh hiện hành làm tiêu chí mặc định. Trên bản sao được phép, kiểm tra phiên bản MySQL, charset/collation của cả hai cột, các trường hợp `UPPER` và hành vi đăng nhập theo ID. Dùng dữ liệu tổng hợp để kiểm tra các cách viết tương đương cả khi chúng chưa là bản ghi. Nếu muốn tách dấu bằng khóa Java, cần phê duyệt thay đổi hành vi và quy trình hỗ trợ tài khoản bị ảnh hưởng. Đừng tự rơi về lookup cũ khi lookup mới thất bại, vì hai cách có thể trỏ tới hai tài khoản.
+2. Chỉ sau khi có chính sách thống nhất, triển khai một hàm tạo khóa dùng chung trong đăng ký, đăng nhập và backfill. Ghi tài khoản mới trong giao dịch riêng qua repository, bắt lỗi sau khi giao dịch kết thúc và chỉ ánh xạ lỗi `1062` kèm đúng một trong hai tên chỉ mục sang `409`. Dùng lỗi máy chủ chung cho lỗi khác. Dùng profile đã di trú có kiểm tra đầy đủ cột và chỉ mục trước khi khởi động, Hibernate `ddl-auto=validate` và SQL init `mode=never`.
+3. Trước khi thay đổi cấu trúc, duyệt backup có thể khôi phục, preflight chỉ đọc và baseline tường minh. Giữ Flyway là bước chạy riêng, với `baselineOnMigrate=false`, `cleanDisabled=true` và startup migration tắt. Tạm dừng toàn bộ luồng ghi tài khoản từ trước V2 đến sau khi writer mới và V3 đã đồng bộ. Khóa ghi cũng tránh trường hợp tài khoản được thêm sau khi kiểm tra trùng nhưng trước khi đặt chỉ mục.
+4. Cơ chế backfill được duyệt phải xác minh UUID máy chủ, schema đích và cấu trúc V2 trước khi ghi. Tính và kiểm tra hết ID theo chính sách đã duyệt, từ chối định danh lỗi, nhóm trùng và cách đăng nhập không tương thích. Điền theo lô có điểm tiếp tục theo ID. Gặp khóa đã điền thì tính lại và yêu cầu khớp, gặp khác biệt thì dừng. Chỉ cập nhật hai cột khóa. Báo số lượng và ID nội bộ cho người có quyền, giữ username/email/hash ngoài log. So sánh lại toàn bảng và các liên kết, rồi mới cho V3 chạy. Giữ mọi trường hợp mơ hồ cho quy trình xác minh thủ công.
+5. Nếu một câu DDL đã commit rồi Flyway báo lỗi, giữ luồng ghi đóng, đối chiếu lịch sử với cột và chỉ mục thực tế, rồi chọn khôi phục đã diễn tập hoặc sửa tiến có phê duyệt. `repair` không thuộc quy trình tự động. Chạy lại bài kiểm tra cấu trúc, phiên bản/checksum, đăng nhập cũ, đua đăng ký qua JPA, session/CSRF và quyền sở hữu trước khi mở ghi.
+
+Cấu hình mặc định đang có từ trước dùng `ddl-auto=update` và SQL init `always`. Phiên này không thêm mapping, cấu hình khởi động hay migration tự động. Chỉ dùng launcher cô lập cho kiểm thử. Trước khi chạy ứng dụng trong chế độ yêu cầu giữ nguyên schema, cấu hình `ddl-auto=validate`, SQL init `never` và tắt Flyway startup. V1–V3 đã được diễn tập trong fixture. Bản ứng dụng dùng khóa định danh mới chưa sẵn sàng để diễn tập triển khai.

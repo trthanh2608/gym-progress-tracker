@@ -14,6 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -21,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -72,6 +74,33 @@ class MysqlFlywayRehearsal {
     }
 
     @Test
+    void rehearsedKeysUseRootUppercaseAndUtf8WithNoUnicodeNormalization() {
+        byte[] alice = "ALICE".getBytes(StandardCharsets.UTF_8);
+        for (String input : List.of("Alice", "alice", "ALICE", "\t Alice \n", "\u2003Alice\u2003")) {
+            assertThat(usernameKey(input)).containsExactly(alice);
+        }
+        assertThat(usernameKey("Alice\u00a0")).containsExactly("ALICE\u00a0".getBytes(StandardCharsets.UTF_8));
+        assertThat(usernameKey("Straße")).containsExactly("STRASSE".getBytes(StandardCharsets.UTF_8));
+        assertThat(usernameKey("Straße")).containsExactly(usernameKey("STRASSE"));
+        assertThat(usernameKey("Straẞe")).containsExactly("STRAẞE".getBytes(StandardCharsets.UTF_8));
+        assertThat(usernameKey("Straẞe")).isNotEqualTo(usernameKey("Straße"));
+        assertThat(emailKey(" Straße@EXAMPLE.TEST ")).containsExactly(emailKey("STRASSE@example.test"));
+        assertThat(emailKey("Straẞe@example.test")).containsExactly(emailKey("Straße@example.test"));
+        assertThat(emailKey(" Alice@Example.Test ")).containsExactly("ALICE@EXAMPLE.TEST".getBytes(StandardCharsets.UTF_8));
+        assertThat(usernameKey("café")).isNotEqualTo(usernameKey("cafe"));
+        assertThat(usernameKey("café")).containsExactly("CAFÉ".getBytes(StandardCharsets.UTF_8));
+        assertThat(usernameKey("cafe\u0301")).containsExactly("CAFE\u0301".getBytes(StandardCharsets.UTF_8));
+        assertThat(usernameKey("café")).isNotEqualTo(usernameKey("cafe\u0301"));
+        assertThat(usernameKey("İ")).isNotEqualTo(usernameKey("i"));
+        assertThat(usernameKey("ı")).containsExactly(usernameKey("i"));
+        assertThat(emailKey("İ@example.test")).containsExactly("I\u0307@EXAMPLE.TEST".getBytes(StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> usernameKey("\t ")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> usernameKey("\ud800")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> usernameKey("\u0800".repeat(683))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Account identifier is too long");
+    }
+
+    @Test
     void freshSchemaTracksVersionsChecksumsAndRefusesChecksumDrift() throws IOException {
         DataSource source = server.dataSource("fresh");
         var jdbc = new JdbcTemplate(source);
@@ -101,7 +130,7 @@ class MysqlFlywayRehearsal {
     }
 
     @Test
-    void upgradesPopulatedSchemaAfterExplicitBaselineAndPreservesLoginAndTracking() throws Exception {
+    void upgradesPopulatedSchemaAndDocumentsTheLegacyLoginCompatibilityGap() throws Exception {
         var source = server.dataSource("legacy");
         var jdbc = new JdbcTemplate(source);
         var reference = server.dataSource("reference");
@@ -109,6 +138,20 @@ class MysqlFlywayRehearsal {
         new ResourceDatabasePopulator(new ClassPathResource("mysql-rehearsal/legacy.sql")).execute(source);
         assertThat(structure(jdbc)).isEqualTo(structure(new JdbcTemplate(reference)));
         String hash = seed(jdbc);
+        int accentedId;
+        try (var legacy = new LegacyJpaAuth(source)) {
+            var registered = register(legacy.mvc, "Café", "cafe@example.test", PASSWORD).andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.password").doesNotExist()).andReturn();
+            accentedId = JSON.readTree(registered.getResponse().getContentAsString()).get("id").asInt();
+            login(legacy.mvc, "  CAFE  ").andExpect(status().isOk()).andExpect(jsonPath("$.id").value(accentedId));
+            login(legacy.mvc, "Cafe\u0301").andExpect(status().isOk()).andExpect(jsonPath("$.id").value(accentedId));
+            register(legacy.mvc, "cafe", "different@example.test", PASSWORD).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value("Username is already in use"));
+            register(legacy.mvc, "Different", "café@example.test", PASSWORD).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value("Email is already in use"));
+        }
+        assertThat(preflight(source, "preflight_legacy.sql")).containsEntry("username.old_lookup", 0L)
+                .containsEntry("email.old_lookup", 0L);
         var before = snapshot(jdbc, false);
         var staged = flyway(source, drafts, "2");
         assertThatThrownBy(staged::migrate).isInstanceOf(FlywayException.class).hasMessageContaining("baseline");
@@ -130,6 +173,12 @@ class MysqlFlywayRehearsal {
         try (var auth = new RehearsalRegistration(source)) {
             login(auth, "  ALICE  ").andExpect(status().isOk()).andExpect(jsonPath("$.id").value(17))
                     .andExpect(jsonPath("$.username").value("Alice"));
+            login(auth, "CAFÉ").andExpect(status().isOk()).andExpect(jsonPath("$.id").value(accentedId));
+            for (String legacyAlias : List.of("  CAFE  ", "Cafe\u0301")) {
+                login(auth, legacyAlias).andExpect(status().isUnauthorized())
+                        .andExpect(jsonPath("$.message").value("Invalid username or password"));
+            }
+            register(auth, "Different", "café@example.test", PASSWORD).andExpect(status().isCreated());
         }
     }
 
@@ -266,12 +315,20 @@ class MysqlFlywayRehearsal {
     }
 
     private static ResultActions register(RehearsalRegistration auth, String name, String email, String password) throws Exception {
-        return auth.mvc.perform(post("/api/auth/register").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        return register(auth.mvc, name, email, password);
+    }
+
+    private static ResultActions register(MockMvc mvc, String name, String email, String password) throws Exception {
+        return mvc.perform(post("/api/auth/register").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content(JSON.writeValueAsBytes(Map.of("username", name, "email", email, "password", password))));
     }
 
     private static ResultActions login(RehearsalRegistration auth, String username) throws Exception {
-        return auth.mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        return login(auth.mvc, username);
+    }
+
+    private static ResultActions login(MockMvc mvc, String username) throws Exception {
+        return mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content(JSON.writeValueAsBytes(Map.of("username", username, "password", PASSWORD))));
     }
 
