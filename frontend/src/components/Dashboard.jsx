@@ -1,4 +1,4 @@
-import { bodyWeightLabel, nutritionLabels } from '../utils/logMeasurements'
+import { bodyWeightLabel, isValidBodyWeight, nutritionLabels } from '../utils/logMeasurements'
 
 function SummaryCard({ title, resource, description, children }) {
   return (
@@ -20,7 +20,7 @@ function SummaryCard({ title, resource, description, children }) {
 }
 
 export default function Dashboard({ workouts, bodyWeights, nutrition }) {
-  const latestWeight = bodyWeights.records[0]
+  const latestWeight = bodyWeights.records.find(record => record.logDate && isValidBodyWeight(record.weight))
   const latestNutrition = nutrition.records[0]
 
   return (
@@ -31,14 +31,14 @@ export default function Dashboard({ workouts, bodyWeights, nutrition }) {
           <p className="dashboard-value">{workouts.records.length}</p>
         </SummaryCard>
         <SummaryCard title="Latest Body Weight" resource={bodyWeights} description="body weight">
-          {latestWeight?.logDate ? (
+          {latestWeight ? (
             <>
               <p className="dashboard-value">{bodyWeightLabel(latestWeight.weight)}</p>
               <time className="dashboard-date" dateTime={latestWeight.logDate}>{latestWeight.logDate}</time>
             </>
           ) : (
             <p className="dashboard-state">
-              {latestWeight ? 'No dated weight measurements.' : 'No weight logged yet.'}
+              {bodyWeights.records.length ? 'No valid dated weight measurements.' : 'No weight logged yet.'}
             </p>
           )}
         </SummaryCard>

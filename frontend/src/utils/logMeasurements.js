@@ -16,8 +16,12 @@ export function sortLogsByDate(records) {
     })
 }
 
+export function isValidBodyWeight(weight) {
+  return Number.isFinite(weight) && weight > 0
+}
+
 export function bodyWeightLabel(weight) {
-  return Number.isFinite(weight) && weight > 0 ? weight + ' kg' : 'Weight unavailable'
+  return isValidBodyWeight(weight) ? weight + ' kg' : 'Weight unavailable'
 }
 
 function nutritionLabel(value, unit, name) {

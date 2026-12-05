@@ -47,12 +47,12 @@ function NutritionHistory({ collection: { records: logs, loading, error, refresh
                     {nutritionLabels(item).map(label => <span key={label}>{label}</span>)}
                   </div>
                   {item.id != null && (
-                    <div className="nutrition-entry-actions">
-                      <button type="button" className="nutrition-action" aria-label={'Edit ' + entryLabel}
+                    <div className="log-entry-actions">
+                      <button type="button" className="log-action" aria-label={'Edit ' + entryLabel}
                         onClick={event => openDialog('edit', item, event.currentTarget)}>
                         Edit
                       </button>
-                      <button type="button" className="nutrition-action nutrition-action--danger"
+                      <button type="button" className="log-action log-action--danger"
                         aria-label={'Delete ' + entryLabel}
                         onClick={event => openDialog('delete', item, event.currentTarget)}>
                         Delete

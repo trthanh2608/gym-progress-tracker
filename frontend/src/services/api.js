@@ -246,6 +246,25 @@ export async function createBodyWeightLog(bodyWeightLog) {
 
   return request.json(response)
 }
+
+export async function updateBodyWeightLog(id, { logDate, weight }, { signal } = {}) {
+  const request = privateRequest(signal)
+  const response = await request.fetch(`/body-weight-logs/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ logDate, weight }),
+  })
+  checkEntryMutation(response, 'save', 'body weight')
+  return request.json(response)
+}
+
+export async function deleteBodyWeightLog(id, { signal } = {}) {
+  const response = await privateRequest(signal).fetch(`/body-weight-logs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+  checkEntryMutation(response, 'delete', 'body weight')
+}
+
 export async function createNutritionLog(nutritionLog) {
   const request = privateRequest()
   const response = await request.fetch('/nutrition-logs', {
@@ -274,18 +293,18 @@ export async function getNutritionLogs({ signal } = {}) {
   return request.json(response)
 }
 
-function checkNutritionMutation(response, action) {
+function checkEntryMutation(response, action, record) {
   if (response.ok) return
   if (response.status === 400) {
-    throw new Error('Check the nutrition date and values, then try again.')
+    throw new Error(`Check the ${record} date and values, then try again.`)
   }
   if (response.status === 403) {
     throw new Error('Could not verify this request. Please try again.')
   }
   if (response.status === 404) {
-    throw new Error('This nutrition entry is no longer available.')
+    throw new Error(`This ${record} entry is no longer available.`)
   }
-  throw new Error(`Could not ${action} this nutrition entry. Please try again.`)
+  throw new Error(`Could not ${action} this ${record} entry. Please try again.`)
 }
 
 export async function updateNutritionLog(id, { logDate, calories, protein, carbs, fat }, { signal } = {}) {
@@ -295,7 +314,7 @@ export async function updateNutritionLog(id, { logDate, calories, protein, carbs
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ logDate, calories, protein, carbs, fat }),
   })
-  checkNutritionMutation(response, 'save')
+  checkEntryMutation(response, 'save', 'nutrition')
   return request.json(response)
 }
 
@@ -303,7 +322,7 @@ export async function deleteNutritionLog(id, { signal } = {}) {
   const response = await privateRequest(signal).fetch(`/nutrition-logs/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   })
-  checkNutritionMutation(response, 'delete')
+  checkEntryMutation(response, 'delete', 'nutrition')
 }
 
 // Fetch progress points for a specific exercise

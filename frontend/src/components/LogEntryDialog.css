@@ -1,0 +1,117 @@
+.log-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.log-action {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.log-action--save {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.log-action--danger {
+  border-color: #ef4444;
+}
+
+.log-entry-dialog .log-action--danger {
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.log-action:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.log-entry-dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text-h);
+  box-shadow: var(--shadow);
+}
+
+.log-entry-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.log-dialog-description {
+  margin-bottom: 16px;
+  color: var(--text);
+}
+
+.log-entry-dialog form {
+  display: grid;
+  gap: 16px;
+}
+
+.log-edit-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.log-edit-field {
+  min-width: 0;
+}
+
+.log-edit-field:first-of-type {
+  grid-column: 1 / -1;
+}
+
+.log-edit-field label,
+.log-field-error {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.875rem;
+}
+
+.log-edit-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--text-h);
+  font: inherit;
+}
+
+.log-edit-field [aria-invalid='true'] {
+  border-color: #ef4444;
+}
+
+.log-field-error {
+  margin: 4px 0 0;
+  color: var(--text-h);
+}
+
+.log-action:focus-visible,
+.log-edit-field input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.log-entry-dialog .log-entry-actions {
+  justify-content: flex-end;
+}

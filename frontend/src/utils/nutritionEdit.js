@@ -1,14 +1,13 @@
 import { parseCalendarDay } from './calendarDate.js'
+import { parseDecimalInput } from './decimalInput.js'
 
 export const nutritionFields = [
   { name: 'logDate', label: 'Date', type: 'date' },
-  { name: 'calories', label: 'Calories (kcal)', type: 'number' },
-  { name: 'protein', label: 'Protein (g)', type: 'number' },
-  { name: 'carbs', label: 'Carbs (g)', type: 'number' },
-  { name: 'fat', label: 'Fat (g)', type: 'number' },
+  { name: 'calories', label: 'Calories (kcal)', type: 'number', min: '0' },
+  { name: 'protein', label: 'Protein (g)', type: 'number', min: '0' },
+  { name: 'carbs', label: 'Carbs (g)', type: 'number', min: '0' },
+  { name: 'fat', label: 'Fat (g)', type: 'number', min: '0' },
 ]
-
-const decimalPattern = /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i
 
 export function nutritionDraft(entry) {
   return Object.fromEntries(nutritionFields.map(({ name }) => [name, String(entry[name] ?? '')]))
@@ -26,8 +25,8 @@ export function validateNutritionDraft(draft) {
       if (parseCalendarDay(value) === null) errors[name] = 'Enter a valid calendar date.'
       else payload[name] = value
     } else {
-      const number = Number(value)
-      if (!decimalPattern.test(value) || !Number.isFinite(number) || number < 0) {
+      const number = parseDecimalInput(value)
+      if (number === null || number < 0) {
         errors[name] = 'Enter a finite number greater than or equal to 0.'
       } else {
         payload[name] = number
