@@ -54,10 +54,6 @@ function WorkoutHistory({ refreshKey }) {
             item.exerciseSet?.setNumber ??
             1
 
-          const workoutLog =
-            item.workoutLog ??
-            (item.workoutLogId ? { id: item.workoutLogId } : null)
-
           return {
             id: item.id || `workout-${index}`,
             exerciseName,
@@ -66,7 +62,6 @@ function WorkoutHistory({ refreshKey }) {
             reps,
             exerciseSetId,
             setNumber,
-            workoutLog,
           }
         })
 
@@ -129,10 +124,6 @@ function WorkoutHistory({ refreshKey }) {
         reps: repsNum,
         setNumber: workout.setNumber ?? 1,
       }
-      if (workout.workoutLog) {
-        payload.workoutLog = workout.workoutLog
-      }
-
       await updateExerciseSet(workout.exerciseSetId, payload)
       handleEditCancel()
       setLocalRefreshKey((prev) => prev + 1)

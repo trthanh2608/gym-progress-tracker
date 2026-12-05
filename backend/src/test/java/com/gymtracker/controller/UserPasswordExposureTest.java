@@ -37,7 +37,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -115,10 +114,9 @@ class UserPasswordExposureTest {
                 .thenReturn(workoutLog);
 
         when(exerciseSetService.getAllExerciseSets()).thenReturn(List.of(exerciseSet));
-        when(exerciseSetService.getExerciseSetById(50L)).thenReturn(Optional.of(exerciseSet));
-        when(exerciseSetService.createExerciseSet(any(ExerciseSet.class))).thenReturn(exerciseSet);
-        when(exerciseSetService.updateExerciseSet(eq(50L), any(ExerciseSet.class)))
-                .thenReturn(Optional.of(exerciseSet));
+        when(exerciseSetService.getExerciseSetById(50L)).thenReturn(exerciseSet);
+        when(exerciseSetService.createExerciseSet(any())).thenReturn(exerciseSet);
+        when(exerciseSetService.updateExerciseSet(eq(50L), any())).thenReturn(exerciseSet);
 
         when(nutritionLogService.getAllNutritionLogs()).thenReturn(List.of(nutritionLog));
         when(nutritionLogService.getNutritionLogById(20L)).thenReturn(nutritionLog);

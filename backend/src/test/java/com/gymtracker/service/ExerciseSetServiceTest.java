@@ -1,9 +1,16 @@
 package com.gymtracker.service;
 
+import com.gymtracker.dto.ExerciseSetCreateRequest;
+import com.gymtracker.dto.ExerciseSetUpdateRequest;
 import com.gymtracker.exception.BadRequestException;
+import com.gymtracker.exception.ResourceNotFoundException;
 import com.gymtracker.model.ExerciseSet;
+import com.gymtracker.model.User;
 import com.gymtracker.model.WorkoutLog;
 import com.gymtracker.repository.ExerciseSetRepository;
+import com.gymtracker.repository.WorkoutLogRepository;
+import com.gymtracker.security.SessionUser;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,6 +21,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.LocalDate;
 import java.util.Optional;
@@ -22,17 +34,22 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ExerciseSetServiceTest {
 
+    private static final SessionUser OWNER = new SessionUser(11L, "alice", "alice@example.test");
+
     @Mock
     private ExerciseSetRepository exerciseSetRepository;
+
+    @Mock
+    private WorkoutLogRepository workoutLogRepository;
 
     @InjectMocks
     private ExerciseSetService exerciseSetService;
@@ -42,18 +59,25 @@ class ExerciseSetServiceTest {
 
     @BeforeEach
     void setUp() {
-        originalWorkoutLog = new WorkoutLog(10L, null, null, LocalDate.of(2026, 10, 17));
+        SecurityContextHolder.getContext().setAuthentication(authenticated(OWNER));
+        User owner = new User(OWNER.id(), OWNER.username(), OWNER.email(), "test-hash");
+        originalWorkoutLog = new WorkoutLog(10L, owner, null, LocalDate.of(2026, 10, 17));
         existingSet = new ExerciseSet(50L, originalWorkoutLog, 1, 20.0, 10);
+    }
+
+    @AfterEach
+    void clearAuthentication() {
+        SecurityContextHolder.clearContext();
     }
 
     @ParameterizedTest
     @ValueSource(doubles = {0.0, 23.5})
     void updateExerciseSet_validWeight_updatesEditableFields(double weight) {
-        ExerciseSet update = new ExerciseSet(null, 2, weight, 8);
-        when(exerciseSetRepository.findById(50L)).thenReturn(Optional.of(existingSet));
+        ExerciseSetUpdateRequest update = new ExerciseSetUpdateRequest(2, weight, 8);
+        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
         when(exerciseSetRepository.save(existingSet)).thenReturn(existingSet);
 
-        ExerciseSet result = exerciseSetService.updateExerciseSet(50L, update).orElseThrow();
+        ExerciseSet result = exerciseSetService.updateExerciseSet(50L, update);
 
         assertSame(existingSet, result);
         assertEquals(50L, result.getId());
@@ -65,35 +89,11 @@ class ExerciseSetServiceTest {
     }
 
     @ParameterizedTest
-    @MethodSource("workoutLogInputs")
-    void updateExerciseSet_alwaysPreservesOriginalWorkoutLog(WorkoutLog suppliedWorkoutLog) {
-        ExerciseSet update = new ExerciseSet(999L, suppliedWorkoutLog, 2, 23.5, 8);
-        when(exerciseSetRepository.findById(50L)).thenReturn(Optional.of(existingSet));
-        when(exerciseSetRepository.save(existingSet)).thenReturn(existingSet);
-
-        ExerciseSet result = exerciseSetService.updateExerciseSet(50L, update).orElseThrow();
-
-        assertSame(originalWorkoutLog, result.getWorkoutLog());
-        assertEquals(10L, result.getWorkoutLog().getId());
-        assertEquals(50L, result.getId());
-        assertEquals(23.5, result.getWeight());
-        verify(exerciseSetRepository).save(existingSet);
-    }
-
-    static Stream<Arguments> workoutLogInputs() {
-        return Stream.of(
-                Arguments.of((WorkoutLog) null),
-                Arguments.of(new WorkoutLog(10L, null, null, null)),
-                Arguments.of(new WorkoutLog(999L, null, null, null))
-        );
-    }
-
-    @ParameterizedTest
     @MethodSource("invalidUpdates")
     void updateExerciseSet_invalidFields_rejectsWithoutChangingExistingSet(
             Double weight, Integer reps, Integer setNumber, String expectedMessage) {
-        ExerciseSet update = new ExerciseSet(null, setNumber, weight, reps);
-        when(exerciseSetRepository.findById(50L)).thenReturn(Optional.of(existingSet));
+        ExerciseSetUpdateRequest update = new ExerciseSetUpdateRequest(setNumber, weight, reps);
+        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
 
         BadRequestException exception = assertThrows(BadRequestException.class,
                 () -> exerciseSetService.updateExerciseSet(50L, update));
@@ -125,7 +125,7 @@ class ExerciseSetServiceTest {
 
     @Test
     void updateExerciseSet_nullRequest_rejectsWithoutSaving() {
-        when(exerciseSetRepository.findById(50L)).thenReturn(Optional.of(existingSet));
+        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
 
         BadRequestException exception = assertThrows(BadRequestException.class,
                 () -> exerciseSetService.updateExerciseSet(50L, null));
@@ -135,13 +135,41 @@ class ExerciseSetServiceTest {
     }
 
     @Test
-    void updateExerciseSet_nonexistentSet_returnsEmptyWithoutSaving() {
-        when(exerciseSetRepository.findById(404L)).thenReturn(Optional.empty());
+    void updateExerciseSet_nonexistentSet_returnsNotFoundWithoutSaving() {
+        when(exerciseSetRepository.findOwnedForUpdate(404L, OWNER.id())).thenReturn(Optional.empty());
 
-        Optional<ExerciseSet> result = exerciseSetService.updateExerciseSet(
-                404L, new ExerciseSet(null, 2, 23.5, 8));
-
-        assertTrue(result.isEmpty());
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
+                () -> exerciseSetService.updateExerciseSet(404L, new ExerciseSetUpdateRequest(2, 23.5, 8)));
+        assertEquals("Exercise set not found", exception.getMessage());
         verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidAuthentications")
+    void directOperationsRejectInvalidAuthenticationBeforeAccessingAnyRepository(Authentication authentication) {
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+
+        assertThrows(AuthenticationCredentialsNotFoundException.class, exerciseSetService::getAllExerciseSets);
+        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> exerciseSetService.getExerciseSetById(50L));
+        assertThrows(AuthenticationCredentialsNotFoundException.class,
+                () -> exerciseSetService.createExerciseSet(new ExerciseSetCreateRequest(10L, null, 2, 23.5, 8)));
+        assertThrows(AuthenticationCredentialsNotFoundException.class,
+                () -> exerciseSetService.updateExerciseSet(50L, new ExerciseSetUpdateRequest(2, 23.5, 8)));
+        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> exerciseSetService.deleteExerciseSet(50L));
+        verifyNoInteractions(exerciseSetRepository, workoutLogRepository);
+    }
+
+    static Stream<Arguments> invalidAuthentications() {
+        return Stream.of(
+                Arguments.of((Authentication) null),
+                Arguments.of(UsernamePasswordAuthenticationToken.unauthenticated(OWNER, null)),
+                Arguments.of(authenticated("unexpected")),
+                Arguments.of(authenticated(new SessionUser(null, "invalid", "invalid@example.test"))),
+                Arguments.of(authenticated(new SessionUser(0L, "invalid", "invalid@example.test"))));
+    }
+
+    private static Authentication authenticated(Object principal) {
+        return UsernamePasswordAuthenticationToken.authenticated(principal, null,
+                AuthorityUtils.createAuthorityList("ROLE_USER"));
     }
 }

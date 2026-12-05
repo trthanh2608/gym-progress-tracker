@@ -156,8 +156,6 @@ class EndpointAuthorizationTest {
 
     @Test
     void authenticatedDeletesReachAllPrivateControllersWithValidCsrf() throws Exception {
-        when(sets.deleteExerciseSet(1L)).thenReturn(true);
-
         for (String family : List.of("workout-logs", "exercise-sets", "nutrition-logs", "body-weight-logs")) {
             mvc.perform(delete("/api/" + family + "/1").with(sessionUser()).with(csrf()))
                     .andExpect(status().isNoContent());

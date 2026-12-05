@@ -1,77 +1,88 @@
 package com.gymtracker.service;
 
 import com.gymtracker.dto.ExerciseProgressDto;
+import com.gymtracker.dto.ExerciseSetCreateRequest;
+import com.gymtracker.dto.ExerciseSetUpdateRequest;
 import com.gymtracker.exception.BadRequestException;
+import com.gymtracker.exception.ConflictException;
+import com.gymtracker.exception.ResourceNotFoundException;
 import com.gymtracker.model.ExerciseSet;
+import com.gymtracker.model.WorkoutLog;
 import com.gymtracker.repository.ExerciseSetRepository;
+import com.gymtracker.repository.WorkoutLogRepository;
+import com.gymtracker.security.SessionUser;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
 public class ExerciseSetService {
 
     private final ExerciseSetRepository exerciseSetRepository;
+    private final WorkoutLogRepository workoutLogRepository;
 
-    public ExerciseSetService(ExerciseSetRepository exerciseSetRepository) {
+    public ExerciseSetService(ExerciseSetRepository exerciseSetRepository, WorkoutLogRepository workoutLogRepository) {
         this.exerciseSetRepository = exerciseSetRepository;
+        this.workoutLogRepository = workoutLogRepository;
     }
 
+    @Transactional(readOnly = true)
     public List<ExerciseSet> getAllExerciseSets() {
-        return exerciseSetRepository.findAll();
+        return exerciseSetRepository.findByWorkoutLog_User_Id(currentUserId());
     }
 
-    public Optional<ExerciseSet> getExerciseSetById(Long id) {
-        return exerciseSetRepository.findById(id);
+    @Transactional(readOnly = true)
+    public ExerciseSet getExerciseSetById(Long id) {
+        return exerciseSetRepository.findByIdAndWorkoutLog_User_Id(id, currentUserId())
+                .orElseThrow(this::setNotFound);
     }
 
-    public ExerciseSet createExerciseSet(ExerciseSet exerciseSet) {
-        return exerciseSetRepository.save(exerciseSet);
-    }
-
-    public Optional<ExerciseSet> updateExerciseSet(Long id, ExerciseSet updatedExerciseSet) {
-        Optional<ExerciseSet> optionalExerciseSet = exerciseSetRepository.findById(id);
-        if (optionalExerciseSet.isPresent()) {
-            if (updatedExerciseSet == null) {
-                throw new BadRequestException("Request body cannot be null");
-            }
-            if (updatedExerciseSet.getWeight() == null) {
-                throw new BadRequestException("Weight is required");
-            }
-            if (!Double.isFinite(updatedExerciseSet.getWeight()) || updatedExerciseSet.getWeight() < 0) {
-                throw new BadRequestException("Weight must be a finite number greater than or equal to 0");
-            }
-            if (updatedExerciseSet.getReps() == null) {
-                throw new BadRequestException("Reps is required");
-            }
-            if (updatedExerciseSet.getReps() <= 0) {
-                throw new BadRequestException("Reps must be greater than 0");
-            }
-            if (updatedExerciseSet.getSetNumber() == null) {
-                throw new BadRequestException("Set number is required");
-            }
-            if (updatedExerciseSet.getSetNumber() <= 0) {
-                throw new BadRequestException("Set number must be greater than 0");
-            }
-
-            ExerciseSet existingExerciseSet = optionalExerciseSet.get();
-            // Keep the original workout even when the frontend includes workoutLog in its payload.
-            existingExerciseSet.setSetNumber(updatedExerciseSet.getSetNumber());
-            existingExerciseSet.setWeight(updatedExerciseSet.getWeight());
-            existingExerciseSet.setReps(updatedExerciseSet.getReps());
-            return Optional.of(exerciseSetRepository.save(existingExerciseSet));
+    @Transactional
+    public ExerciseSet createExerciseSet(ExerciseSetCreateRequest request) {
+        Long userId = currentUserId();
+        if (request == null) {
+            throw new BadRequestException("Request body cannot be null");
         }
-        return Optional.empty();
+        Long workoutId = request.parentId();
+        if (workoutId == null || workoutId <= 0) {
+            throw new BadRequestException("A positive workout log ID is required");
+        }
+        validateFields(request.weight(), request.reps(), request.setNumber());
+
+        // Coordinate with workout updates and deletes that check for dependent sets under this lock.
+        WorkoutLog workout = workoutLogRepository.findOwnedForUpdate(workoutId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Workout log not found"));
+        return exerciseSetRepository.save(new ExerciseSet(workout, request.setNumber(), request.weight(), request.reps()));
     }
 
-    public boolean deleteExerciseSet(Long id) {
-        if (exerciseSetRepository.existsById(id)) {
-            exerciseSetRepository.deleteById(id);
-            return true;
+    @Transactional
+    public ExerciseSet updateExerciseSet(Long id, ExerciseSetUpdateRequest request) {
+        ExerciseSet existing = findOwnedForUpdate(id);
+        if (request == null) {
+            throw new BadRequestException("Request body cannot be null");
         }
-        return false;
+        validateFields(request.weight(), request.reps(), request.setNumber());
+        existing.setWeight(request.weight());
+        existing.setReps(request.reps());
+        existing.setSetNumber(request.setNumber());
+        return exerciseSetRepository.save(existing);
+    }
+
+    @Transactional
+    public void deleteExerciseSet(Long id) {
+        ExerciseSet existing = findOwnedForUpdate(id);
+        try {
+            exerciseSetRepository.delete(existing);
+            exerciseSetRepository.flush();
+        } catch (DataIntegrityViolationException exception) {
+            throw new ConflictException("Exercise set cannot be deleted while dependent records exist");
+        }
     }
 
     /**
@@ -88,5 +99,43 @@ public class ExerciseSetService {
                         set.getWeight(),
                         set.getReps()))
                 .collect(Collectors.toList());
+    }
+
+    private ExerciseSet findOwnedForUpdate(Long id) {
+        return exerciseSetRepository.findOwnedForUpdate(id, currentUserId()).orElseThrow(this::setNotFound);
+    }
+
+    private ResourceNotFoundException setNotFound() {
+        return new ResourceNotFoundException("Exercise set not found");
+    }
+
+    private Long currentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof SessionUser user) || user.id() == null || user.id() <= 0) {
+            throw new AuthenticationCredentialsNotFoundException("Authentication required");
+        }
+        return user.id();
+    }
+
+    private void validateFields(Double weight, Integer reps, Integer setNumber) {
+        if (weight == null) {
+            throw new BadRequestException("Weight is required");
+        }
+        if (!Double.isFinite(weight) || weight < 0) {
+            throw new BadRequestException("Weight must be a finite number greater than or equal to 0");
+        }
+        if (reps == null) {
+            throw new BadRequestException("Reps is required");
+        }
+        if (reps <= 0) {
+            throw new BadRequestException("Reps must be greater than 0");
+        }
+        if (setNumber == null) {
+            throw new BadRequestException("Set number is required");
+        }
+        if (setNumber <= 0) {
+            throw new BadRequestException("Set number must be greater than 0");
+        }
     }
 }

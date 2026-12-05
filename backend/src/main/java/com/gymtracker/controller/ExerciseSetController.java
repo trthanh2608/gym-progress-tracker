@@ -1,5 +1,7 @@
 package com.gymtracker.controller;
 
+import com.gymtracker.dto.ExerciseSetCreateRequest;
+import com.gymtracker.dto.ExerciseSetUpdateRequest;
 import com.gymtracker.model.ExerciseSet;
 import com.gymtracker.service.ExerciseSetService;
 import org.springframework.http.ResponseEntity;
@@ -13,7 +15,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/exercise-sets")
@@ -31,30 +32,23 @@ public class ExerciseSetController {
     }
 
     @GetMapping("/{id}")
-    public Optional<ExerciseSet> getExerciseSetById(@PathVariable Long id) {
+    public ExerciseSet getExerciseSetById(@PathVariable Long id) {
         return exerciseSetService.getExerciseSetById(id);
     }
 
     @PostMapping
-    public ExerciseSet createExerciseSet(@RequestBody ExerciseSet exerciseSet) {
-        return exerciseSetService.createExerciseSet(exerciseSet);
+    public ExerciseSet createExerciseSet(@RequestBody ExerciseSetCreateRequest request) {
+        return exerciseSetService.createExerciseSet(request);
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<ExerciseSet> updateExerciseSet(@PathVariable Long id, @RequestBody ExerciseSet exerciseSet) {
-        Optional<ExerciseSet> updatedExerciseSet = exerciseSetService.updateExerciseSet(id, exerciseSet);
-        if (updatedExerciseSet.isPresent()) {
-            return ResponseEntity.ok(updatedExerciseSet.get());
-        }
-        return ResponseEntity.notFound().build();
+    public ExerciseSet updateExerciseSet(@PathVariable Long id, @RequestBody ExerciseSetUpdateRequest request) {
+        return exerciseSetService.updateExerciseSet(id, request);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteExerciseSet(@PathVariable Long id) {
-        boolean deleted = exerciseSetService.deleteExerciseSet(id);
-        if (deleted) {
-            return ResponseEntity.noContent().build();
-        }
-        return ResponseEntity.notFound().build();
+        exerciseSetService.deleteExerciseSet(id);
+        return ResponseEntity.noContent().build();
     }
 }
