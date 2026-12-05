@@ -115,6 +115,7 @@
 								<include>**/IdentityCompatibilityRehearsal.java</include>
 								<include>**/GeneratedIdentityApplicationRehearsal.java</include>
 								<include>**/StrategyBUpgradeRehearsal.java</include>
+								<include>**/CredentialAnomalyRehearsalIT.java</include>
 								<include>**/MigratedApplicationHttpRehearsal.java</include>
 							</includes>
 							<systemPropertyVariables>

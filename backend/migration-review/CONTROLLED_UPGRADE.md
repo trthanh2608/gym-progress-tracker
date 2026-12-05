@@ -28,17 +28,26 @@ Tệp [preflight chỉ đọc](preflight_legacy.sql) xuất cấu hình, metadat
 
 Fixture sạch có số lỗi bằng 0. Fixture lỗi có một nhóm username và một nhóm email trùng theo `UPPER()`, mỗi nhóm hai hàng. Có một username `NULL`, một email `NULL`, hai username và hai email thiếu hoặc lỗi, một workout thiếu owner, một nutrition mồ côi, một set lỗi và một số cân nặng lỗi. Fixture mồ côi cố tình thiếu một khóa ngoại để kiểm tra bộ đếm. Tất cả bị chặn trước baseline. Snapshot trước/sau preflight giống nhau. Bộ thử cũng kiểm tra báo cáo thấy hai cột sinh và hai chỉ mục sau V2.
 
-### Đề xuất duyệt riêng cho lỗi xác thực có sẵn
+### Ngoại lệ cho lỗi xác thực trong diễn tập tổng hợp
 
 Task 2.7.3F.2 xác nhận cả 37 dòng trong bản phục hồi khớp snapshot và cấu trúc khớp V1. Preflight tìm thấy một giá trị mật khẩu khác rỗng có định dạng chưa nhận diện, với năm giá trị còn lại đúng mẫu BCrypt. Kết quả định dạng chưa xác định được nguồn gốc hoặc nội dung của giá trị. Luồng xác thực hiện tại từ chối giá trị này. [V2 Strategy B](strategy-b/V2__enforce_legacy_account_uniqueness.sql) chỉ thêm hai cột sinh từ `UPPER(username)` và `UPPER(email)` cùng các chỉ mục duy nhất.
 
-Chính sách hiện hành vẫn chặn khi có bất kỳ kết quả preflight khác 0. Các điều kiện bắt buộc gồm xác minh identity môi trường và tính toàn vẹn bản phục hồi, schema V1, kiểu cột, collation, định danh hợp lệ và không trùng, khóa ngoại, quyền sở hữu, lịch sử migration, cùng các kiểm tra dữ liệu còn lại. Giữ báo cáo lỗi xác thực với số đếm và hồ sơ khôi phục tài khoản riêng.
+`requireCleanLegacy()` vẫn chặn mọi số liệu preflight khác 0. Các điểm dừng bắt buộc gồm danh tính MySQL hoặc bản phục hồi chưa xác minh, schema V1 không khớp, kiểu cột hoặc collation sai, định danh trùng hoặc không hợp lệ, thiếu quyền sở hữu, bản ghi mồ côi, dữ liệu bắt buộc sai và lịch sử migration không tương thích.
 
-Chỉ xem xét ngoại lệ thủ công cho một lần diễn tập được phê duyệt riêng trên **bản sao phái sinh dùng một lần**. Kết quả duy nhất được xem xét là `users.credential_missing_or_invalid_shape`, với đúng những bản ghi đã được ghi nhận trước khi chạy. Mọi điều kiện bắt buộc khác đều phải đạt. Chốt snapshot đối soát và phiên bản ứng dụng trước khi chạy.
+Task 2.7.3F.4 thêm một ca kiểm thử riêng cho phép **đúng một** kết quả `users.credential_missing_or_invalid_shape` đã có trong bản tổng hợp tham chiếu. Phạm vi được duyệt chỉ gồm instance và schema dùng một lần do launcher tạo và xác minh. Ca kiểm thử nằm trong `src/test`. Để bật riêng cho lần chạy tổng hợp đã duyệt, chạy từ `backend` với cờ sau.
 
-- Sau V2, đối soát trong môi trường hạn chế quyền theo ID. Giá trị lưu trữ, gồm cả trạng thái `NULL` nếu có, phải khớp từng byte. ID và mọi liên kết sở hữu phải giữ nguyên. Báo cáo chỉ ghi số đếm và kết quả khớp.
-- Giữ cùng mã xác thực, encoder và ngữ nghĩa tra cứu. Dùng tài khoản giả để kiểm chứng trước và sau rằng BCrypt hợp lệ vẫn đăng nhập được, còn giá trị thiếu, sai mẫu và định dạng không hỗ trợ vẫn bị từ chối. Với dữ liệu thật trong bản sao, đối soát định danh và byte lưu trữ để xác nhận điều kiện xác thực của tài khoản giữ nguyên.
-- Dừng nếu phát sinh lỗi mới, thay đổi ID, liên kết, giá trị lưu trữ hoặc hành vi xác thực. Giữ kết quả lỗi có sẵn trong báo cáo kể cả khi lần diễn tập đạt. Quyết định triển khai trên `gym_tracker` vẫn cần phê duyệt độc lập theo cổng hiện hành.
+```powershell
+python migration-review/test_disposable_mysql.py --mysql-bin 'C:\Program Files\MySQL\MySQL Server 8.0\bin' --flyway --credential-anomaly
+```
+
+Bỏ `--credential-anomaly` để dùng mặc định nghiêm ngặt. Launcher loại bỏ biến phê duyệt kế thừa và chỉ cấp mã phê duyệt tổng hợp cho lệnh có cờ trên. Ca kiểm thử từ chối nếu thiếu mã, đích không thuộc launcher, bản đối chiếu không khớp, số lỗi khác một hoặc có thêm bất kỳ phát hiện nào. Luồng xác thực, quy trình đặt lại mật khẩu và chính sách triển khai giữ nguyên.
+
+- Trước V2, so schema với V1 dựng độc lập, xác minh lịch sử trống và đối chiếu dữ liệu bản phục hồi tổng hợp với bản tham chiếu đã chốt. Giá trị phát hiện vẫn có mặt trong báo cáo preflight.
+- Sau V2, so ID và byte lưu trữ của username, email và mật khẩu theo từng ID. So mọi dòng theo dõi, gồm chủ sở hữu. Kiểm tra lại khóa, chỉ mục sinh, lịch sử và phát hiện preflight. Giữ giá trị gốc trong tiến trình kiểm thử, chỉ báo cáo số đếm và kết quả khớp.
+- Kiểm tra đăng nhập trước và sau với luồng JPA và Spring Security hiện tại. Tài khoản BCrypt giả vẫn đăng nhập được. Tài khoản giả sai định dạng vẫn nhận `401`, kể cả khi gửi đúng chuỗi được lưu trong fixture.
+- Khi có sai khác, dừng và loại bỏ bản sao dùng một lần sau khi lưu bằng chứng tổng hợp. Không sửa bản backup hoặc tự khôi phục mật khẩu để làm sạch báo cáo.
+
+Lệnh trên chỉ xây dựng dữ liệu giả. Một lần diễn tập tương lai với dữ liệu thật cần duyệt riêng bản phái sinh và danh tính đích, xác minh lưu trữ mã hóa, SHA-256 của backup, đối chiếu bản phục hồi, khóa các luồng ghi khác và chốt bằng chứng cho đúng bản ghi đã duyệt. Kiểm tra đăng nhập bằng tài khoản thử được phép. Giữ lỗi xác thực có sẵn trong báo cáo và quy trình khôi phục tài khoản riêng. Việc duyệt một bản phái sinh không cấp quyền nâng cấp `gym_tracker`.
 
 ## Nâng cấp, ứng dụng và khôi phục
 

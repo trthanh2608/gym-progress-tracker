@@ -275,7 +275,7 @@ def failed_migration(db):
     print("PASS duplicate, missing owner and orphan preflight counts, failed V3 preserved rows and staged schema")
 
 
-def flyway_rehearsal(db, original, server_uuid, directory, offline):
+def flyway_rehearsal(db, original, server_uuid, directory, offline, credential_anomaly):
     token = uuid.uuid4().hex[:16]
     local_user = "rehearsal_" + token
     local_password = uuid.uuid4().hex
@@ -289,6 +289,8 @@ def flyway_rehearsal(db, original, server_uuid, directory, offline):
         "strategy_b_fresh", "strategy_b_legacy", "strategy_b_reference", "strategy_b_dirty", "strategy_b_drift",
         "strategy_b_partial", "strategy_b_restore",
         "upgrade_http", "upgrade_preflight", "upgrade_idle", "upgrade_busy",
+        "upgrade_credential_reference", "upgrade_credential_baseline", "upgrade_credential",
+        "upgrade_credential_blocked",
     )
     for fixture in fixtures:
         schema = f"gym_rehearsal_{token}_{fixture}"
@@ -313,6 +315,8 @@ def flyway_rehearsal(db, original, server_uuid, directory, offline):
         env.update(GYM_REHEARSAL_UUID=server_uuid, GYM_REHEARSAL_PORT=str(port),
                    GYM_REHEARSAL_TOKEN=token, GYM_REHEARSAL_DIRECTORY=str(directory),
                    GYM_REHEARSAL_PASSWORD=local_password, GYM_REHEARSAL_MARKER=db.endpoint)
+        if credential_anomaly:
+            env["GYM_REHEARSAL_CREDENTIAL_APPROVAL"] = "2.7.3F.4-synthetic"
         command = ["mvn.cmd", "-B", "-ntp", "-Pmysql-rehearsal", f"-Dmaven.repo.local={REVIEW.parent / 'target' / 'maven-repository'}",
                    "-Dtest=RegistrationServiceTest,AuthControllerTest", "verify"]
         if offline:
@@ -326,8 +330,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mysql-bin", required=True, type=Path, help="directory of installed MySQL 8.0 binaries")
     parser.add_argument("--flyway", action="store_true", help="run the isolated Maven/Flyway and HTTP rehearsal")
+    parser.add_argument("--credential-anomaly", action="store_true",
+                        help="explicitly approve the single credential anomaly in the synthetic fixture only")
     parser.add_argument("--offline", action="store_true", help="require cached Maven dependencies with --flyway")
     args = parser.parse_args()
+    if args.credential_anomaly and not args.flyway:
+        parser.error("--credential-anomaly requires --flyway")
     require(os.name == "nt", "This rehearsal uses Windows shared memory")
     mysql_bin = args.mysql_bin.resolve(strict=True)
     require(all((mysql_bin / binary).is_file() for binary in ("mysql.exe", "mysqld.exe")),
@@ -345,7 +353,7 @@ def main():
             server_uuid = db.check_identity(server)
             verified = True
             if args.flyway:
-                flyway_rehearsal(db, server, server_uuid, directory, args.offline)
+                flyway_rehearsal(db, server, server_uuid, directory, args.offline, args.credential_anomaly)
             else:
                 fresh_schema(db)
                 populated_upgrade(db)
