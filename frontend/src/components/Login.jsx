@@ -3,7 +3,7 @@ import { getCurrentUser, login } from '../services/api'
 import { validateLogin } from '../utils/authValidation'
 import AuthField from './AuthField'
 
-function Login({ onAuthenticated, onShowRegister, successMessage }) {
+function Login({ onAuthenticated, onShowRegister, notice }) {
   const [values, setValues] = useState({ username: '', password: '' })
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
@@ -53,7 +53,7 @@ function Login({ onAuthenticated, onShowRegister, successMessage }) {
     <main className="auth-card" aria-labelledby="login-title">
       <h2 id="login-title">Welcome back</h2>
       <p className="auth-intro">Sign in to continue tracking your progress.</p>
-      {successMessage && <p className="auth-success" role="status">{successMessage}</p>}
+      {notice && <p className={notice.expired ? 'auth-intro' : 'auth-success'} role="status">{notice.message}</p>}
       {error && <p className="error-message" role="alert">{error}</p>}
       <form onSubmit={handleSubmit} noValidate aria-busy={submitting}>
         <fieldset className="auth-fields" disabled={submitting}>

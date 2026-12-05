@@ -130,7 +130,7 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
       setLocalRefreshKey((prev) => prev + 1)
       onSetChanged?.(workout.exerciseId)
     } catch (e) {
-      alert('Failed to save changes: ' + (e.message || e))
+      if (e.name !== 'AbortError') alert('Failed to save changes: ' + (e.message || e))
     } finally {
       setActionLoading(false)
     }
@@ -156,7 +156,7 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
       setLocalRefreshKey((prev) => prev + 1)
       onSetChanged?.(workout.exerciseId)
     } catch (e) {
-      alert('Failed to delete: ' + (e.message || e))
+      if (e.name !== 'AbortError') alert('Failed to delete: ' + (e.message || e))
     } finally {
       setActionLoading(false)
     }

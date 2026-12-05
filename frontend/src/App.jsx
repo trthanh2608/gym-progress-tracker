@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import Header from './components/Header'
 import DashboardCard from './components/DashboardCard'
 import WorkoutForm from './components/WorkoutForm'
@@ -10,7 +10,7 @@ import NutritionHistory from './components/NutritionHistory'
 import Dashboard from './components/Dashboard'
 import Login from './components/Login'
 import Register from './components/Register'
-import { getCurrentUser, getExercises, logout } from './services/api'
+import { getCurrentUser, getExercises, logout, startTrackerSession } from './services/api'
 import './App.css';
 import ExerciseProgressChart from './components/ExerciseProgressChart';
 
@@ -133,21 +133,46 @@ function App() {
   const [session, setSession] = useState({ status: 'checking', user: null, error: '' })
   const [sessionCheck, setSessionCheck] = useState(0)
   const [authView, setAuthView] = useState('login')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(null)
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const logoutInFlight = useRef(false)
+  const stopTrackerSession = useRef(null)
+
+  const showGuest = useCallback((nextNotice = null) => {
+    stopTrackerSession.current?.()
+    stopTrackerSession.current = null
+    setAuthView('login')
+    setNotice(nextNotice)
+    setLogoutError('')
+    setSession({ status: 'guest', user: null, error: '' })
+  }, [])
+
+  const handleAuthenticated = useCallback((user) => {
+    stopTrackerSession.current = startTrackerSession(() => {
+      showGuest({ message: 'Your session has expired. Please sign in again.', expired: true })
+    })
+    setNotice(null)
+    setLogoutError('')
+    setSession({ status: 'authenticated', user, error: '' })
+  }, [showGuest])
+
+  useEffect(() => () => {
+    stopTrackerSession.current?.()
+    stopTrackerSession.current = null
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
-    let active = true
 
     async function restoreSession() {
       try {
         const user = await getCurrentUser({ signal: controller.signal })
-        if (active) setSession({ status: user ? 'authenticated' : 'guest', user, error: '' })
+        if (controller.signal.aborted) return
+        if (user) handleAuthenticated(user)
+        else showGuest()
       } catch (err) {
-        if (active && err.name !== 'AbortError') {
+        if (!controller.signal.aborted && err.name !== 'AbortError') {
           setSession({ status: 'error', user: null,
             error: 'Unable to check your session. Make sure the backend is running, then try again.' })
         }
@@ -155,32 +180,26 @@ function App() {
     }
 
     restoreSession()
-    return () => {
-      active = false
-      controller.abort()
-    }
-  }, [sessionCheck])
-
-  function handleAuthenticated(user) {
-    setNotice('')
-    setLogoutError('')
-    setSession({ status: 'authenticated', user, error: '' })
-  }
+    return () => controller.abort()
+  }, [sessionCheck, handleAuthenticated, showGuest])
 
   async function handleLogout() {
     if (logoutInFlight.current) return
+    const endingSession = stopTrackerSession.current
     logoutInFlight.current = true
     setLoggingOut(true)
     setLogoutError('')
     try {
       await logout()
-      setAuthView('login')
-      setNotice('You have been logged out.')
-      setSession({ status: 'guest', user: null, error: '' })
+      if (stopTrackerSession.current === endingSession) {
+        showGuest({ message: 'You have been logged out.' })
+      }
     } catch (err) {
-      setLogoutError(err instanceof TypeError
-        ? 'Cannot reach the server. Please try logging out again.'
-        : err.message || 'Unable to log out. Please try again.')
+      if (stopTrackerSession.current === endingSession) {
+        setLogoutError(err instanceof TypeError
+          ? 'Cannot reach the server. Please try logging out again.'
+          : err.message || 'Unable to log out. Please try again.')
+      }
     } finally {
       logoutInFlight.current = false
       setLoggingOut(false)
@@ -208,14 +227,18 @@ function App() {
             setSessionCheck((previous) => previous + 1)
           }}>Try again</button>
         </main>
+      ) : loggingOut ? (
+        <main className="auth-card" aria-busy="true">
+          <p className="status-message" role="status">Finishing sign-out…</p>
+        </main>
       ) : authView === 'register' ? (
         <Register onShowLogin={() => setAuthView('login')} onRegistered={() => {
-          setNotice('Account created successfully. Sign in to continue.')
+          setNotice({ message: 'Account created successfully. Sign in to continue.' })
           setAuthView('login')
         }} />
       ) : (
-        <Login onAuthenticated={handleAuthenticated} successMessage={notice}
-          onShowRegister={() => { setNotice(''); setAuthView('register') }} />
+        <Login onAuthenticated={handleAuthenticated} notice={notice}
+          onShowRegister={() => { setNotice(null); setAuthView('register') }} />
       )}
     </div>
   )

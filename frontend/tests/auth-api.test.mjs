@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   createBodyWeightLog, createNutritionLog, createWorkoutLog, deleteExerciseSet,
-  getCurrentUser, getExercises, login, logout, register, updateExerciseSet,
+  getBodyWeightLogs, getCurrentUser, getExerciseProgress, getExercises, getNutritionLogs, getWorkoutHistory,
+  login, logout, register, startTrackerSession, updateExerciseSet,
 } from '../src/services/api.js'
 
 const base = 'http://localhost:8080/api'
@@ -150,4 +151,146 @@ test('existing workout, set, nutrition, and weight writes retain their payloads 
   assert.deepEqual(JSON.parse(writes[1].options.body), { weight: 25.5, reps: 9 })
   assert.deepEqual(JSON.parse(writes[3].options.body), { calories: 2100 })
   assert.deepEqual(JSON.parse(writes[4].options.body), { weight: 72.5 })
+})
+
+function deferredResponse() {
+  let resolve
+  const promise = new Promise(complete => { resolve = complete })
+  return { promise, resolve }
+}
+
+test('simultaneous private 401 responses expire the current tracker once and abort all its requests', async (t) => {
+  const expired = t.mock.fn()
+  t.after(startTrackerSession(expired))
+  const fetch = t.mock.method(globalThis, 'fetch', async () => json({}, 401))
+  const checks = [getWorkoutHistory(), getBodyWeightLogs(), getNutritionLogs()]
+
+  const results = await Promise.allSettled(checks)
+  assert.ok(results.every(result => result.status === 'rejected' && result.reason.name === 'AbortError'))
+  assert.equal(expired.mock.callCount(), 1)
+  assert.equal(fetch.mock.callCount(), 3)
+  assert.ok(fetch.mock.calls.every(call => call.arguments[1].signal.aborted))
+})
+
+test('a private write gets a fresh CSRF token and a 401 still expires the tracker', async (t) => {
+  const expired = t.mock.fn()
+  t.after(startTrackerSession(expired))
+  const fetch = t.mock.method(globalThis, 'fetch', async url => url.endsWith('/csrf')
+    ? json({ headerName: 'X-CSRF-TOKEN', token: 'test-token' })
+    : json({}, 401))
+
+  await assert.rejects(updateExerciseSet(50, { weight: 23.5, reps: 8, setNumber: 1 }), { name: 'AbortError' })
+  assert.equal(expired.mock.callCount(), 1)
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.equal(fetch.mock.calls[1].arguments[1].headers.get('X-CSRF-TOKEN'), 'test-token')
+})
+
+test('login, registration, /me, and public catalog failures never emit tracker expiry', async (t) => {
+  const expired = t.mock.fn()
+  t.after(startTrackerSession(expired))
+  t.mock.method(globalThis, 'fetch', async url => url.endsWith('/csrf')
+    ? json({ headerName: 'X-CSRF-TOKEN', token: 'test-token' })
+    : json({}, 401))
+
+  await assert.rejects(login(credentials), { message: 'Invalid username or password.' })
+  await assert.rejects(register({ ...credentials, email: publicUser.email }), /Unable to create your account/)
+  assert.equal(await getCurrentUser(), null)
+  await assert.rejects(getExercises(), /Failed to fetch exercises: 401/)
+  assert.equal(expired.mock.callCount(), 0)
+})
+
+test('private CSRF failures and temporary network failures leave the current tracker active', async (t) => {
+  const expired = t.mock.fn()
+  t.after(startTrackerSession(expired))
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/csrf')) return json({ headerName: 'X-CSRF-TOKEN', token: 'test-token' })
+    if (options.method === 'POST') return json({ message: 'Access denied or invalid CSRF token' }, 403)
+    if (url.endsWith('/nutrition-logs')) throw new TypeError('Network unavailable')
+    return json([{ weight: 71 }])
+  })
+
+  await assert.rejects(createBodyWeightLog({ weight: 70 }), /invalid CSRF token/)
+  await assert.rejects(getNutritionLogs(), /Network unavailable/)
+  assert.deepEqual(await getBodyWeightLogs(), [{ weight: 71 }])
+  assert.equal(expired.mock.callCount(), 0)
+  assert.ok(fetch.mock.calls.every(call => !call.arguments[1].signal.aborted))
+  assert.ok(fetch.mock.calls.every(call => call.arguments[1].cache === 'no-store'))
+})
+
+test('a late success after sign-out is discarded even if fetch ignores cancellation', async (t) => {
+  const expired = t.mock.fn()
+  const stop = startTrackerSession(expired)
+  t.after(stop)
+  const oldRead = deferredResponse()
+  const fetch = t.mock.method(globalThis, 'fetch', () => oldRead.promise)
+  const request = getWorkoutHistory()
+  stop()
+  oldRead.resolve(json([{ id: 'old-account-workout' }]))
+
+  await assert.rejects(request, { name: 'AbortError' })
+  assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true)
+  assert.equal(expired.mock.callCount(), 0)
+})
+
+test('neither an old 401 nor a delayed JSON body can affect the next tracker session', async (t) => {
+  const previousExpired = t.mock.fn()
+  const currentExpired = t.mock.fn()
+  const stopPrevious = startTrackerSession(previousExpired)
+  t.after(stopPrevious)
+  const old401 = deferredResponse()
+  const oldBody = deferredResponse()
+  const parsing = deferredResponse()
+  let pendingCalls = 0
+  t.mock.method(globalThis, 'fetch', () => {
+    if (pendingCalls++ === 0) return old401.promise
+    if (pendingCalls === 2) return Promise.resolve({
+      ok: true, json: () => { parsing.resolve(); return oldBody.promise },
+    })
+    return Promise.resolve(json([{ weight: 88 }]))
+  })
+
+  const previousRead = getNutritionLogs()
+  const previousBody = getBodyWeightLogs()
+  await parsing.promise
+  t.after(startTrackerSession(currentExpired))
+  stopPrevious()
+  assert.deepEqual(await getBodyWeightLogs(), [{ weight: 88 }])
+  old401.resolve(json({}, 401))
+  oldBody.resolve([{ weight: 57 }])
+  await assert.rejects(previousRead, { name: 'AbortError' })
+  await assert.rejects(previousBody, { name: 'AbortError' })
+  assert.equal(previousExpired.mock.callCount(), 0)
+  assert.equal(currentExpired.mock.callCount(), 0)
+})
+
+test('a signed-out session never sends a mutation waiting for its CSRF token', async (t) => {
+  const stop = startTrackerSession(t.mock.fn())
+  t.after(stop)
+  const token = deferredResponse()
+  const fetch = t.mock.method(globalThis, 'fetch', () => token.promise)
+  const request = createWorkoutLog({ weight: 23.5, reps: 8 })
+  stop()
+  token.resolve(json({ headerName: 'X-CSRF-TOKEN', token: 'old-token' }))
+
+  await assert.rejects(request, { name: 'AbortError' })
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(fetch.mock.calls[0].arguments[0], base + '/auth/csrf')
+})
+
+test('cancelling a progress chart request leaves the tracker active', async (t) => {
+  const expired = t.mock.fn()
+  t.after(startTrackerSession(expired))
+  const caller = new AbortController()
+  const cancelled = deferredResponse()
+  const fetch = t.mock.method(globalThis, 'fetch', url => url.endsWith('/progress')
+    ? cancelled.promise
+    : Promise.resolve(json([{ calories: 1800 }])))
+
+  const progress = getExerciseProgress(1, { signal: caller.signal })
+  caller.abort()
+  cancelled.resolve(json({}, 401))
+  await assert.rejects(progress, { name: 'AbortError' })
+  assert.deepEqual(await getNutritionLogs(), [{ calories: 1800 }])
+  assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true)
+  assert.equal(expired.mock.callCount(), 0)
 })

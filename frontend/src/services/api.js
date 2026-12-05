@@ -1,22 +1,74 @@
 const API_BASE_URL = 'http://localhost:8080/api'
 
+let trackerSession
+
+// The app opens one request scope after /me confirms the signed-in account.
+export function startTrackerSession(onExpired) {
+  trackerSession?.controller.abort()
+  const session = { controller: new AbortController(), onExpired }
+  trackerSession = session
+  return () => {
+    if (trackerSession === session) trackerSession = undefined
+    session.controller.abort()
+  }
+}
+
 // Cookies stay in the browser's cookie jar. Fetch a fresh CSRF token for every write,
 // so login/logout token rotation and session expiry cannot leave a cached token behind.
 async function apiFetch(url, options = {}) {
+  const { signal } = options
+  signal?.throwIfAborted()
   const method = (options.method || 'GET').toUpperCase()
   const headers = new Headers(options.headers)
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     const csrfResponse = await fetch(`${API_BASE_URL}/auth/csrf`, {
       credentials: 'include',
       cache: 'no-store',
+      signal,
     })
     if (!csrfResponse.ok) {
       throw new Error('Unable to retrieve the security token. Please try again.')
     }
     const csrf = await csrfResponse.json()
+    signal?.throwIfAborted()
     headers.set(csrf.headerName, csrf.token)
   }
   return fetch(url, { ...options, headers, credentials: 'include' })
+}
+
+function privateRequest(callerSignal) {
+  // Capture the scope once so a fallback or body read cannot move to a newer account.
+  const session = trackerSession
+  const sessionSignal = session?.controller.signal
+  const signal = sessionSignal && callerSignal
+    ? AbortSignal.any([sessionSignal, callerSignal])
+    : sessionSignal ?? callerSignal
+
+  return {
+    async fetch(path, options) {
+      let response
+      try {
+        response = await apiFetch(API_BASE_URL + path, { cache: 'no-store', ...options, signal })
+      } finally {
+        signal?.throwIfAborted()
+      }
+
+      if (session && trackerSession === session && response.status === 401) {
+        trackerSession = undefined
+        session.controller.abort()
+        session.onExpired()
+        signal.throwIfAborted()
+      }
+      return response
+    },
+    async json(response) {
+      try {
+        return await response.json()
+      } finally {
+        signal?.throwIfAborted()
+      }
+    },
+  }
 }
 
 // A 401 from /me means there is no session. Other failures must remain visible,
@@ -88,7 +140,8 @@ export async function getExercises() {
 }
 
 export async function createWorkoutLog(workoutLog) {
-  const response = await apiFetch(`${API_BASE_URL}/workout-logs`, {
+  const request = privateRequest()
+  const response = await request.fetch('/workout-logs', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -102,11 +155,12 @@ export async function createWorkoutLog(workoutLog) {
     )
   }
 
-  return response.json()
+  return request.json(response)
 }
 
 export async function createExerciseSet(exerciseSet) {
-  const response = await apiFetch(`${API_BASE_URL}/exercise-sets`, {
+  const request = privateRequest()
+  const response = await request.fetch('/exercise-sets', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -120,17 +174,18 @@ export async function createExerciseSet(exerciseSet) {
     )
   }
 
-  return response.json()
+  return request.json(response)
 }
 
 export async function getWorkoutHistory() {
-  const response = await apiFetch(`${API_BASE_URL}/workout-logs/history`)
+  const request = privateRequest()
+  const response = await request.fetch('/workout-logs/history')
 
   if (!response.ok) {
     if (response.status === 404) {
-      const fallbackResponse = await apiFetch(`${API_BASE_URL}/exercise-sets`)
+      const fallbackResponse = await request.fetch('/exercise-sets')
       if (fallbackResponse.ok) {
-        return fallbackResponse.json()
+        return request.json(fallbackResponse)
       }
     }
     throw new Error(
@@ -138,13 +193,14 @@ export async function getWorkoutHistory() {
     )
   }
 
-  return response.json()
+  return request.json(response)
 }
 
 export const getWorkoutLogs = getWorkoutHistory
 
 export async function getBodyWeightLogs() {
-  const response = await apiFetch(`${API_BASE_URL}/body-weight-logs`)
+  const request = privateRequest()
+  const response = await request.fetch('/body-weight-logs')
 
   if (!response.ok) {
     throw new Error(
@@ -152,11 +208,12 @@ export async function getBodyWeightLogs() {
     )
   }
 
-  return response.json()
+  return request.json(response)
 }
 
 export async function createBodyWeightLog(bodyWeightLog) {
-  const response = await apiFetch(`${API_BASE_URL}/body-weight-logs`, {
+  const request = privateRequest()
+  const response = await request.fetch('/body-weight-logs', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -167,20 +224,22 @@ export async function createBodyWeightLog(bodyWeightLog) {
   if (!response.ok) {
     let errorMessage = `Failed to save body weight: ${response.status} ${response.statusText}`
     try {
-      const errorData = await response.json()
+      const errorData = await request.json(response)
       if (errorData && (errorData.message || errorData.error)) {
         errorMessage = errorData.message || errorData.error
       }
-    } catch {
+    } catch (err) {
+      if (err.name === 'AbortError') throw err
       // ignore json parse error
     }
     throw new Error(errorMessage)
   }
 
-  return response.json()
+  return request.json(response)
 }
 export async function createNutritionLog(nutritionLog) {
-  const response = await apiFetch(`${API_BASE_URL}/nutrition-logs`, {
+  const request = privateRequest()
+  const response = await request.fetch('/nutrition-logs', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -192,31 +251,34 @@ export async function createNutritionLog(nutritionLog) {
     throw new Error(`Failed to create nutrition log: ${response.status} ${response.statusText}`)
   }
 
-  return response.json()
+  return request.json(response)
 }
 
 export async function getNutritionLogs() {
-  const response = await apiFetch(`${API_BASE_URL}/nutrition-logs`)
+  const request = privateRequest()
+  const response = await request.fetch('/nutrition-logs')
 
   if (!response.ok) {
     throw new Error(`Failed to fetch nutrition logs: ${response.status} ${response.statusText}`)
   }
 
-  return response.json()
+  return request.json(response)
 }
 
 // Fetch progress points for a specific exercise
 export async function getExerciseProgress(exerciseId, { signal } = {}) {
-  const response = await apiFetch(`${API_BASE_URL}/exercises/${exerciseId}/progress`, { signal, cache: 'no-store' })
+  const request = privateRequest(signal)
+  const response = await request.fetch(`/exercises/${exerciseId}/progress`)
 
   if (!response.ok) {
     throw new Error(`Failed to fetch exercise progress: ${response.status} ${response.statusText}`)
   }
 
-  return response.json()
+  return request.json(response)
 }
 export async function updateExerciseSet(setId, exerciseSet) {
-  const response = await apiFetch(`${API_BASE_URL}/exercise-sets/${setId}`, {
+  const request = privateRequest()
+  const response = await request.fetch(`/exercise-sets/${setId}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -227,12 +289,12 @@ export async function updateExerciseSet(setId, exerciseSet) {
   if (!response.ok) {
     throw new Error(`Failed to update exercise set: ${response.status} ${response.statusText}`)
   }
-  return response.json()
+  return request.json(response)
 }
 
 // Delete a single exercise set (DELETE /api/exercise-sets/{id})
 export async function deleteExerciseSet(setId) {
-  const response = await apiFetch(`${API_BASE_URL}/exercise-sets/${setId}`, {
+  const response = await privateRequest().fetch(`/exercise-sets/${setId}`, {
     method: 'DELETE',
   })
 
