@@ -156,6 +156,8 @@ class ExerciseSetServiceTest {
         assertThrows(AuthenticationCredentialsNotFoundException.class,
                 () -> exerciseSetService.updateExerciseSet(50L, new ExerciseSetUpdateRequest(2, 23.5, 8)));
         assertThrows(AuthenticationCredentialsNotFoundException.class, () -> exerciseSetService.deleteExerciseSet(50L));
+        assertThrows(AuthenticationCredentialsNotFoundException.class,
+                () -> exerciseSetService.getProgressByExerciseId(1L));
         verifyNoInteractions(exerciseSetRepository, workoutLogRepository);
     }
 

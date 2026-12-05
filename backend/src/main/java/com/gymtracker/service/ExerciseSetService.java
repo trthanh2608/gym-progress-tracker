@@ -86,13 +86,15 @@ public class ExerciseSetService {
     }
 
     /**
-     * Retrieve progress points for a specific exercise.
+     * Retrieve the signed-in user's progress points for a specific exercise.
      * @param exerciseId the Exercise ID
      * @return list of DTOs ordered by workout date
      */
+    @Transactional(readOnly = true)
     public List<ExerciseProgressDto> getProgressByExerciseId(Long exerciseId) {
+        Long userId = currentUserId();
         List<ExerciseSet> sets = exerciseSetRepository
-                .findByWorkoutLogExerciseIdOrderByWorkoutLogWorkoutDateAsc(exerciseId);
+                .findByWorkoutLog_Exercise_IdAndWorkoutLog_User_IdOrderByWorkoutLog_WorkoutDateAsc(exerciseId, userId);
         return sets.stream()
                 .map(set -> new ExerciseProgressDto(
                         set.getWorkoutLog().getWorkoutDate(),

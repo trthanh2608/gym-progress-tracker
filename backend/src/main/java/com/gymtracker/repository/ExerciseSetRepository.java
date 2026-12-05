@@ -12,8 +12,8 @@ import java.util.Optional;
 
 public interface ExerciseSetRepository extends JpaRepository<ExerciseSet, Long> {
 
-    // Retrieve ExerciseSet records for a given exercise ordered by workout date
-    List<ExerciseSet> findByWorkoutLogExerciseIdOrderByWorkoutLogWorkoutDateAsc(Long exerciseId);
+    List<ExerciseSet> findByWorkoutLog_Exercise_IdAndWorkoutLog_User_IdOrderByWorkoutLog_WorkoutDateAsc(
+            Long exerciseId, Long userId);
 
     List<ExerciseSet> findByWorkoutLog_User_Id(Long userId);
     Optional<ExerciseSet> findByIdAndWorkoutLog_User_Id(Long id, Long userId);
