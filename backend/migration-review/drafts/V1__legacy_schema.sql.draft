@@ -1,0 +1,51 @@
+-- Review candidate for an empty MySQL 8.0/InnoDB schema only.
+-- For a matching populated schema, Flyway records baseline version 1 instead.
+CREATE TABLE users (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    username VARCHAR(255),
+    email VARCHAR(255),
+    password VARCHAR(255)
+) ENGINE = InnoDB ROW_FORMAT = DYNAMIC DEFAULT CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+CREATE TABLE exercises (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(255),
+    muscle_group VARCHAR(255)
+) ENGINE = InnoDB ROW_FORMAT = DYNAMIC DEFAULT CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
+
+CREATE TABLE workout_logs (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT,
+    exercise_id BIGINT,
+    workout_date DATE,
+    CONSTRAINT fk_workout_logs_user FOREIGN KEY (user_id) REFERENCES users (id),
+    CONSTRAINT fk_workout_logs_exercise FOREIGN KEY (exercise_id) REFERENCES exercises (id)
+) ENGINE = InnoDB ROW_FORMAT = DYNAMIC;
+
+CREATE TABLE exercise_sets (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    workout_log_id BIGINT,
+    set_number INT,
+    weight DOUBLE,
+    reps INT,
+    CONSTRAINT fk_exercise_sets_workout FOREIGN KEY (workout_log_id) REFERENCES workout_logs (id)
+) ENGINE = InnoDB ROW_FORMAT = DYNAMIC;
+
+CREATE TABLE nutrition_logs (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT,
+    log_date DATE,
+    calories DOUBLE,
+    protein DOUBLE,
+    carbs DOUBLE,
+    fat DOUBLE,
+    CONSTRAINT fk_nutrition_logs_user FOREIGN KEY (user_id) REFERENCES users (id)
+) ENGINE = InnoDB ROW_FORMAT = DYNAMIC;
+
+CREATE TABLE body_weight_logs (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT,
+    log_date DATE,
+    weight DOUBLE,
+    CONSTRAINT fk_body_weight_logs_user FOREIGN KEY (user_id) REFERENCES users (id)
+) ENGINE = InnoDB ROW_FORMAT = DYNAMIC;

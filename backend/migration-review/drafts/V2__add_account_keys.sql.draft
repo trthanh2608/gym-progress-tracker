@@ -1,0 +1,4 @@
+-- Expand first. The reviewed Java backfill fills these keys before V3.
+ALTER TABLE users
+    ADD COLUMN username_key VARBINARY(2048) NULL,
+    ADD COLUMN email_key VARBINARY(2048) NULL;

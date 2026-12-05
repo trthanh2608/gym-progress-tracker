@@ -50,3 +50,5 @@ JDBC index metadata showed that `users.id` was the only uniquely indexed user co
 Docker was unavailable in the environment used for this task. This profile uses H2 and verifies application-level transaction boundaries, entity mappings, and repository behavior. MySQL-specific row locking, collations, SQL modes, and migration behavior require a separate disposable MySQL run.
 
 `DatabaseConstraintIT` uses the same isolation and exercises current registration behavior and test-only constraints. The [Task 2.7.2 audit and migration plan](DATABASE_CONSTRAINTS.md) explains the findings and the checks needed before a MySQL migration.
+
+The [Task 2.7.3A migration review](migration-review/README.md) includes the MySQL SQL drafts and the separate disposable Windows MySQL rehearsal.

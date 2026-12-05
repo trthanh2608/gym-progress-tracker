@@ -1,0 +1,7 @@
+-- Apply only after the Java backfill, collision review, and target verification.
+-- One ALTER keeps both nullability changes and both indexes together on InnoDB.
+ALTER TABLE users
+    MODIFY COLUMN username_key VARBINARY(2048) NOT NULL,
+    MODIFY COLUMN email_key VARBINARY(2048) NOT NULL,
+    ADD CONSTRAINT uq_users_username_key UNIQUE (username_key),
+    ADD CONSTRAINT uq_users_email_key UNIQUE (email_key);
