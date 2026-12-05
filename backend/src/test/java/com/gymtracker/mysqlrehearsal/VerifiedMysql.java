@@ -13,7 +13,9 @@ import java.util.UUID;
 
 /** Accepts only the launcher's isolated identity, never a caller-supplied JDBC URL. */
 final class VerifiedMysql {
-    private static final Set<String> FIXTURES = Set.of("fresh", "reference", "legacy", "duplicates", "missing", "partial", "restored", "accounts");
+    private static final Set<String> FIXTURES = Set.of("fresh", "reference", "legacy", "duplicates", "missing", "partial", "restored", "accounts",
+            "identity_current", "identity_direct", "identity_generated", "identity_direct_user", "identity_direct_email",
+            "identity_generated_user", "identity_generated_email");
     final Path directory;
     private final Path datadir;
     private final String uuid;

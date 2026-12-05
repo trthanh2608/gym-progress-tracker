@@ -110,6 +110,7 @@
 						<configuration>
 							<includes>
 								<include>**/MysqlFlywayRehearsal.java</include>
+								<include>**/IdentityCompatibilityRehearsal.java</include>
 							</includes>
 							<systemPropertyVariables>
 								<spring.flyway.enabled>false</spring.flyway.enabled>

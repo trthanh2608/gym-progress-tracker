@@ -55,6 +55,8 @@ Khi migration lỗi, người vận hành giữ luồng ghi đóng, kiểm tra `
 
 ## Task 2.7.3C · Kiểm tra tương thích định danh
 
+Kết quả [Task 2.7.3C.1](IDENTITY_COMPATIBILITY.md) xác minh một phương án thay thế trên MySQL cô lập. Phần bên dưới giữ nguyên bối cảnh của bản thử khóa nhị phân và lý do bản thử đó dừng lại.
+
 ### Cách luồng cũ và bản thử so sánh tài khoản
 
 `RegistrationRequest` áp dụng `String.strip()` cho hai trường khi nhận dữ liệu. Username lưu kiểu chữ sau khi cắt khoảng trắng. Email được `RegistrationService` viết thường với `Locale.ROOT` trước khi lưu. `LoginAuthenticationProvider` cắt khoảng trắng username và gọi `findByUsernameIgnoreCase`. Spring Data JPA tạo phép so sánh `UPPER(username) = UPPER(?)`. Hai kiểm tra trùng khi đăng ký cũng dùng `IgnoreCase`. Kết quả còn phụ thuộc charset và collation của cột trong MySQL. [Quy tắc collation của MySQL](https://dev.mysql.com/doc/refman/8.0/en/charset-unicode-sets.html)

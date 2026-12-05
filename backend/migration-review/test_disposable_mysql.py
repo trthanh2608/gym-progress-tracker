@@ -264,7 +264,12 @@ def flyway_rehearsal(db, original, server_uuid, directory, offline):
     root_password = uuid.uuid4().hex
     account = f"'{local_user}'@'127.0.0.1'"
     db.sql(None, f"CREATE USER {account} IDENTIFIED BY '{local_password}';")
-    for fixture in ("fresh", "reference", "legacy", "duplicates", "missing", "partial", "restored", "accounts"):
+    fixtures = (
+        "fresh", "reference", "legacy", "duplicates", "missing", "partial", "restored", "accounts",
+        "identity_current", "identity_direct", "identity_generated", "identity_direct_user", "identity_direct_email",
+        "identity_generated_user", "identity_generated_email",
+    )
+    for fixture in fixtures:
         schema = f"gym_rehearsal_{token}_{fixture}"
         create_schema(db, schema)
         grant_schema = schema.replace("_", "\\_")

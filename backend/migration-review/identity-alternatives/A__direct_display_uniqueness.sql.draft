@@ -1,0 +1,5 @@
+-- Comparison fixture only. The source column collations are left intact.
+-- Do not deploy on the rehearsed collation. Direct equality misses some UPPER collisions.
+ALTER TABLE users
+    ADD CONSTRAINT uq_users_username_direct UNIQUE (username),
+    ADD CONSTRAINT uq_users_email_direct UNIQUE (email);

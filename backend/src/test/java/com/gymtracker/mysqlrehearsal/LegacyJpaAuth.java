@@ -11,6 +11,7 @@ import com.gymtracker.service.RegistrationService;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.validation.Validator;
 import org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -30,18 +31,27 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 import javax.sql.DataSource;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
 /** Runs the current authentication and JPA code without loading the default Boot datasource. */
 final class LegacyJpaAuth implements AutoCloseable {
     private final AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
+    final List<String> statements = new CopyOnWriteArrayList<>();
     final MockMvc mvc;
 
     LegacyJpaAuth(DataSource verifiedSource) {
         context.setServletContext(new MockServletContext());
-        context.addBeanFactoryPostProcessor(factory -> factory.registerSingleton("verifiedMysql", verifiedSource));
+        context.addBeanFactoryPostProcessor(factory -> {
+            factory.registerSingleton("verifiedMysql", verifiedSource);
+            factory.registerSingleton("legacySqlInspector", (StatementInspector) sql -> {
+                statements.add(sql);
+                return sql;
+            });
+        });
         context.register(JpaAuthConfiguration.class);
         try {
             context.refresh();
@@ -50,6 +60,10 @@ final class LegacyJpaAuth implements AutoCloseable {
             context.close();
             throw failure;
         }
+    }
+
+    UserRepository users() {
+        return context.getBean(UserRepository.class);
     }
 
     @Override
@@ -66,13 +80,14 @@ final class LegacyJpaAuth implements AutoCloseable {
             PasswordConfig.class, SecurityConfig.class, GlobalExceptionHandler.class})
     static class JpaAuthConfiguration {
         @Bean
-        LocalContainerEntityManagerFactoryBean entityManagerFactory(DataSource source) {
+        LocalContainerEntityManagerFactoryBean entityManagerFactory(DataSource source, StatementInspector inspector) {
             var factory = new LocalContainerEntityManagerFactoryBean();
             factory.setDataSource(source);
             factory.setPackagesToScan(User.class.getPackageName());
             factory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
             factory.setJpaPropertyMap(Map.of(
                     "hibernate.hbm2ddl.auto", "validate",
+                    "hibernate.session_factory.statement_inspector", inspector,
                     "hibernate.physical_naming_strategy", CamelCaseToUnderscoresNamingStrategy.class.getName(),
                     "hibernate.implicit_naming_strategy", SpringImplicitNamingStrategy.class.getName()));
             return factory;
