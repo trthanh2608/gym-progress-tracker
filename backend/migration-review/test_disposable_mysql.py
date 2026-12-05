@@ -20,6 +20,8 @@ DRAFTS = (
     "V2__add_account_keys.sql.draft",
     "V3__require_unique_account_keys.sql.draft",
 )
+TEST_PRIVILEGES = "SELECT, INSERT, UPDATE, DELETE, CREATE, REFERENCES, INDEX, ALTER"
+SERVER_IDENTITY = "@@skip_networking, @@shared_memory_base_name, @@datadir, VERSION(), @@server_uuid, @@bind_address, @@port"
 
 
 def require(condition, description):
@@ -31,6 +33,7 @@ class Sandbox:
     def __init__(self, mysql_bin, directory):
         self.data = directory / "data"
         self.endpoint = "migration_it_" + uuid.uuid4().hex
+        self.identity = None
         self.root_password = None
         self.env = {key: value for key, value in os.environ.items() if not key.upper().startswith("MYSQL_")}
         self.env["MYSQL_TEST_LOGIN_FILE"] = str(directory / "no-client-login.cnf")
@@ -50,11 +53,14 @@ class Sandbox:
             options.remove("--skip-password")
             env = {**env, "MYSQL_PWD": self.root_password}
         if schema:
+            require(re.fullmatch(r"(?:gym_rehearsal_[a-f0-9]{16}|migration_it)_[a-z_]+", schema),
+                    "Only launcher-owned rehearsal schemas are allowed")
             options.append(f"--database={schema}")
         return subprocess.run(options, input=statement, encoding="utf-8", capture_output=True,
                               timeout=15, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
 
     def sql(self, schema, statement, expected_error=None, key_name=None):
+        self.verify_admin_target(schema)
         result = self.client(statement, schema)
         if expected_error is not None:
             require(error_code(result) == expected_error and result.returncode != 0,
@@ -64,6 +70,13 @@ class Sandbox:
         else:
             require(result.returncode == 0, f"Unexpected MySQL error {error_code(result)} in {schema or 'sandbox'}")
         return result.stdout.strip()
+
+    def verify_admin_target(self, schema):
+        require(self.identity is not None, "Verify the disposable process before using its admin channel")
+        result = self.client(f"SELECT DATABASE(), CURRENT_USER(), {SERVER_IDENTITY};", schema)
+        expected = (schema or "NULL", "root@localhost", *self.identity)
+        require(result.returncode == 0 and tuple(result.stdout.strip().split("\t")) == expected,
+                "Private admin channel or schema no longer matches the verified disposable process")
 
     def apply(self, schema, version, expected_error=None):
         return self.sql(schema, (REVIEW / "drafts" / DRAFTS[version - 1]).read_text(encoding="utf-8"), expected_error)
@@ -83,15 +96,16 @@ class Sandbox:
     def check_identity(self, process, port=None):
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline and process.poll() is None:
-            result = self.client("SELECT @@skip_networking, @@shared_memory_base_name, @@datadir, VERSION(), "
-                                 "@@server_uuid, @@bind_address, @@port;")
+            result = self.client(f"SELECT {SERVER_IDENTITY};")
             if result.returncode == 0:
-                skip_networking, endpoint, data, version, server_uuid, bind, actual_port = result.stdout.strip().split("\t")
+                identity = tuple(result.stdout.strip().split("\t"))
+                skip_networking, endpoint, data, version, server_uuid, bind, actual_port = identity
                 private = skip_networking == "1" if port is None else (
                     skip_networking == "0" and bind == "127.0.0.1" and actual_port == str(port))
                 require(private and endpoint == self.endpoint
                         and Path(data).resolve() == self.data.resolve(), "Connection is outside the disposable server")
                 require(version.startswith("8.0."), "This rehearsal targets MySQL 8.0")
+                self.identity = identity
                 print(f"Verified disposable MySQL {version}, {'TCP disabled' if port is None else 'loopback only'}", flush=True)
                 return server_uuid
             time.sleep(0.25)
@@ -101,6 +115,7 @@ class Sandbox:
         if process.poll() is None:
             try:
                 if verified:
+                    self.verify_admin_target(None)
                     self.client("SHUTDOWN;")
                     process.wait(timeout=10)
             finally:
@@ -115,6 +130,8 @@ def error_code(result):
 
 
 def create_schema(db, schema):
+    require(re.fullmatch(r"(?:gym_rehearsal_[a-f0-9]{16}|migration_it)_[a-z_]+", schema),
+            "Only launcher-owned rehearsal schemas can be created")
     db.sql(None, f"CREATE DATABASE {schema} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;")
 
 
@@ -168,6 +185,7 @@ def fresh_schema(db):
             username = "race" if field == "username" else f"race_email_{number}"
             email = "race@example.test" if field == "email" else f"race_{number}@example.test"
             barrier.wait()
+            db.verify_admin_target(schema)
             return db.client(f"""
                 START TRANSACTION;
                 INSERT INTO users (username, email, username_key, email_key)
@@ -270,12 +288,13 @@ def flyway_rehearsal(db, original, server_uuid, directory, offline):
         "identity_generated_user", "identity_generated_email",
         "strategy_b_fresh", "strategy_b_legacy", "strategy_b_reference", "strategy_b_dirty", "strategy_b_drift",
         "strategy_b_partial", "strategy_b_restore",
+        "upgrade_http", "upgrade_preflight", "upgrade_idle", "upgrade_busy",
     )
     for fixture in fixtures:
         schema = f"gym_rehearsal_{token}_{fixture}"
         create_schema(db, schema)
         grant_schema = schema.replace("_", "\\_")
-        db.sql(None, f"GRANT ALL PRIVILEGES ON `{grant_schema}`.* TO {account};")
+        db.sql(None, f"GRANT {TEST_PRIVILEGES} ON `{grant_schema}`.* TO {account};")
     db.sql(None, f"ALTER USER 'root'@'localhost' IDENTIFIED BY '{root_password}';")
     db.root_password = root_password
     db.stop(original, True)
@@ -293,7 +312,7 @@ def flyway_rehearsal(db, original, server_uuid, directory, offline):
             ("GYM_REHEARSAL_", "SPRING_", "MYSQL_", "FLYWAY_")) and key.upper() != "MAVEN_ARGS"}
         env.update(GYM_REHEARSAL_UUID=server_uuid, GYM_REHEARSAL_PORT=str(port),
                    GYM_REHEARSAL_TOKEN=token, GYM_REHEARSAL_DIRECTORY=str(directory),
-                   GYM_REHEARSAL_PASSWORD=local_password)
+                   GYM_REHEARSAL_PASSWORD=local_password, GYM_REHEARSAL_MARKER=db.endpoint)
         command = ["mvn.cmd", "-B", "-ntp", "-Pmysql-rehearsal", f"-Dmaven.repo.local={REVIEW.parent / 'target' / 'maven-repository'}",
                    "-Dtest=RegistrationServiceTest,AuthControllerTest", "verify"]
         if offline:

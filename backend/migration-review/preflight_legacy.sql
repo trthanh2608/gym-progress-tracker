@@ -64,6 +64,8 @@ GROUP BY m.metric ORDER BY m.metric;
 
 SELECT 'users.username_missing_or_invalid' AS metric, COUNT(*) AS affected_rows FROM users
 WHERE username IS NULL OR NOT REGEXP_LIKE(username, '[^[:space:]]') OR CHAR_LENGTH(username) > 255
+UNION ALL SELECT 'users.username_null', COUNT(*) FROM users WHERE username IS NULL
+UNION ALL SELECT 'users.email_null', COUNT(*) FROM users WHERE email IS NULL
 UNION ALL SELECT 'users.email_missing_or_suspect', COUNT(*) FROM users
 WHERE email IS NULL OR NOT REGEXP_LIKE(TRIM(email), '^[^@[:space:]]+@[^@[:space:]]+$')
    OR CHAR_LENGTH(TRIM(email)) > 254

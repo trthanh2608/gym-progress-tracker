@@ -256,6 +256,7 @@ class GeneratedIdentityApplicationRehearsal {
         seedLegacyAccounts(jdbc);
         var savedRows = snapshot(jdbc, false);
         var savedHistory = history(jdbc);
+        var savedStructure = structure(jdbc);
         Files.writeString(staged.resolve("V3__synthetic_failure.sql"), """
                 ALTER TABLE users ADD COLUMN strategy_b_recovery_marker INT;
                 ALTER TABLE users ADD COLUMN strategy_b_recovery_marker INT;
@@ -273,6 +274,7 @@ class GeneratedIdentityApplicationRehearsal {
         restore(restored, savedRows);
         assertThat(snapshot(restored, false)).isEqualTo(savedRows);
         assertThat(history(restored)).isEqualTo(savedHistory);
+        assertThat(structure(restored)).isEqualTo(savedStructure);
         assertThat(recoveryMarkers(restored)).isZero();
         assertGeneratedIndexes(restored);
         flyway(restoredSource, cleanMigrations, "2").validate();
@@ -313,32 +315,38 @@ class GeneratedIdentityApplicationRehearsal {
     static class LegacyApplication extends VerifiedApplication {
         @Override
         DataSource prepare(VerifiedMysql mysql, Path staged) {
-            var source = legacySchema(mysql, "strategy_b_legacy");
-            var jdbc = new JdbcTemplate(source);
-            requireBaselineStructure(mysql, staged, jdbc);
-            seedLegacyAccounts(jdbc);
-            var before = snapshot(jdbc, false);
-            requireCleanIdentifiers(jdbc);
-            var baseline = flyway(source, staged, "1");
-            assertThatThrownBy(baseline::migrate).isInstanceOf(FlywayException.class).hasMessageContaining("baseline");
-            assertThat(historyTableCount(jdbc)).isZero();
-            baseline.baseline();
-            var target = flyway(source, staged, "2");
-            assertThat(target.migrate().migrationsExecuted).isEqualTo(1);
-            target.validate();
-            assertThat(snapshot(jdbc, false)).isEqualTo(before);
-            return source;
+            return upgradeLegacy(mysql, staged, "strategy_b_legacy");
         }
     }
 
-    private static Path stageMigrations(VerifiedMysql mysql) throws IOException {
+    static DataSource upgradeLegacy(VerifiedMysql mysql, Path staged, String fixture) {
+        var source = legacySchema(mysql, fixture);
+        var jdbc = new JdbcTemplate(source);
+        requireBaselineStructure(mysql, staged, jdbc);
+        seedLegacyAccounts(jdbc);
+        jdbc.update("UPDATE exercise_sets SET weight=35.25 WHERE id=18");
+        var before = snapshot(jdbc, false);
+        var report = UpgradePreflight.inspect(source);
+        report.requireCleanLegacy();
+        var baseline = flyway(source, staged, "1");
+        assertThatThrownBy(baseline::migrate).isInstanceOf(FlywayException.class).hasMessageContaining("baseline");
+        assertThat(historyTableCount(jdbc)).isZero();
+        baseline.baseline();
+        var target = flyway(source, staged, "2");
+        assertThat(target.migrate().migrationsExecuted).isEqualTo(1);
+        target.validate();
+        assertThat(snapshot(jdbc, false)).isEqualTo(before);
+        return source;
+    }
+
+    static Path stageMigrations(VerifiedMysql mysql) throws IOException {
         var path = Files.createTempDirectory(mysql.directory, "strategy-b-");
         Files.copy(Path.of("migration-review", "drafts", "V1__legacy_schema.sql.draft"), path.resolve("V1__legacy_schema.sql"));
         Files.copy(Path.of("migration-review", "strategy-b", V2), path.resolve(V2));
         return path;
     }
 
-    private static DataSource legacySchema(VerifiedMysql mysql, String fixture) {
+    static DataSource legacySchema(VerifiedMysql mysql, String fixture) {
         var source = mysql.dataSource(fixture);
         new ResourceDatabasePopulator(new ClassPathResource("mysql-rehearsal/legacy.sql")).execute(source);
         return source;
@@ -376,7 +384,7 @@ class GeneratedIdentityApplicationRehearsal {
         }
     }
 
-    private static void assertGeneratedIndexes(JdbcTemplate jdbc) {
+    static void assertGeneratedIndexes(JdbcTemplate jdbc) {
         assertThat(generatedColumns(jdbc)).hasSize(2).allSatisfy(column -> {
             assertThat(column).containsEntry("is_nullable", "YES").containsEntry("character_set_name", "utf8mb4")
                     .containsEntry("collation_name", "utf8mb4_0900_ai_ci").containsEntry("extra", "VIRTUAL GENERATED");
