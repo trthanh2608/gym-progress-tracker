@@ -7,9 +7,11 @@ import com.gymtracker.config.SecurityConfig;
 import com.gymtracker.exception.GlobalExceptionHandler;
 import com.gymtracker.model.User;
 import com.gymtracker.repository.UserRepository;
+import com.gymtracker.security.AuthRateLimiter;
 import com.gymtracker.security.LoginAuthenticationProvider;
 import com.gymtracker.service.RegistrationService;
 import com.gymtracker.service.WorkoutLogService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -33,7 +35,11 @@ import static org.mockito.Mockito.when;
 
 /** Exercises real Tomcat cookie issuance, fixation protection, and replay after logout. No datasource is created. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        classes = HttpSessionIntegrationTest.TestApplication.class)
+        classes = HttpSessionIntegrationTest.TestApplication.class,
+        properties = {
+                "gym.security.rate-limit.login.max-requests=3",
+                "gym.security.rate-limit.login.window=60s"
+        })
 class HttpSessionIntegrationTest {
 
     @Configuration(proxyBeanMethods = false)
@@ -45,9 +51,15 @@ class HttpSessionIntegrationTest {
     @LocalServerPort private int port;
     @Autowired private ObjectMapper mapper;
     @Autowired private PasswordEncoder encoder;
+    @Autowired private AuthRateLimiter rateLimiter;
     @MockBean private UserRepository users;
     @MockBean private WorkoutLogService workouts;
     private final HttpClient client = HttpClient.newHttpClient();
+
+    @BeforeEach
+    void resetRateLimiter() {
+        rateLimiter.clear();
+    }
 
     @Test
     void realSessionCookieIsSecureRotatesAndCannotBeReplayedAfterLogout() throws Exception {
@@ -86,14 +98,47 @@ class HttpSessionIntegrationTest {
         assertEquals(401, send("GET", "/api/workout-logs", authenticatedCookie, null, null).statusCode());
     }
 
+    @Test
+    void realTomcatLoginRateLimitEnforces429DespiteSpoofedForwardingHeaders() throws Exception {
+        HttpResponse<String> csrfResponse = send("GET", "/csrf", null, null, null);
+        assertEquals(200, csrfResponse.statusCode());
+        String cookie = csrfResponse.headers().firstValue("set-cookie").orElseThrow().split(";", 2)[0];
+        JsonNode csrf = mapper.readTree(csrfResponse.body());
+
+        for (int i = 1; i <= 3; i++) {
+            HttpResponse<String> failed = sendWithHeaders("POST", "/login", cookie, csrf,
+                    "{\"username\":\"unknown-user\",\"password\":\"Wrong-Password!1\"}",
+                    "X-Forwarded-For", "198.51.100." + i,
+                    "Forwarded", "for=198.51.100." + i);
+            assertEquals(401, failed.statusCode());
+        }
+
+        HttpResponse<String> limited = sendWithHeaders("POST", "/login", cookie, csrf,
+                "{\"username\":\"unknown-user\",\"password\":\"Wrong-Password!1\"}",
+                "X-Forwarded-For", "203.0.113.99",
+                "Forwarded", "for=203.0.113.99");
+        assertEquals(429, limited.statusCode());
+        assertTrue(Long.parseLong(limited.headers().firstValue("retry-after").orElse("0")) >= 1);
+        assertEquals("Too many requests. Please try again later.",
+                mapper.readTree(limited.body()).path("message").asText());
+    }
+
     private HttpResponse<String> send(String method, String path, String cookie, JsonNode csrf, String body)
             throws Exception {
+        return sendWithHeaders(method, path, cookie, csrf, body);
+    }
+
+    private HttpResponse<String> sendWithHeaders(String method, String path, String cookie, JsonNode csrf, String body,
+            String... extraHeaders) throws Exception {
         String apiPath = path.startsWith("/api/") ? path : "/api/auth" + path;
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + apiPath));
         // Explicit cookie headers let this loopback-only test inspect Secure cookies without a TLS server.
         if (cookie != null) request.header("Cookie", cookie);
         if (csrf != null) request.header(csrf.path("headerName").asText(), csrf.path("token").asText());
         if (body != null) request.header("Content-Type", "application/json");
+        for (int i = 0; i + 1 < extraHeaders.length; i += 2) {
+            request.header(extraHeaders[i], extraHeaders[i + 1]);
+        }
         request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }

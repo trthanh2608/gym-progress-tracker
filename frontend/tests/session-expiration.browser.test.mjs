@@ -26,11 +26,13 @@ async function sessionScenario(mode) {
     throw new Error('Timed out waiting for ' + description)
   }
 
-  let account = mode === 'guest' ? null : accounts.alice
+  let account = mode === 'guest' || mode === 'rate-limit' ? null : accounts.alice
   let finishInitialCheck
   let meRequests = 0
   let trackerRequests = 0
   let logoutRequests = 0
+  let loginRequests = 0
+  let registerRequests = 0
   let fault
   const held = []
   const hold = (kind, data, signal) => new Promise(complete => {
@@ -54,12 +56,28 @@ async function sessionScenario(mode) {
     if (path === '/api/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'fixture-token' })
     if (method !== 'GET') check(options.headers.get('X-CSRF-TOKEN') === 'fixture-token', 'Missing CSRF token')
     if (path === '/api/auth/login') {
+      loginRequests++
+      if (mode === 'rate-limit') {
+        return new Response(JSON.stringify({ status: 429, message: 'Too many requests. Please try again later.' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '45' },
+        })
+      }
       const body = JSON.parse(options.body)
       if (body.password !== 'Browser-test-password' || !accounts[body.username]) return json({}, 401)
       account = accounts[body.username]
       return json(account.user)
     }
-    if (path === '/api/auth/register') return json({ message: 'Email is already in use' }, 409)
+    if (path === '/api/auth/register') {
+      registerRequests++
+      if (mode === 'rate-limit') {
+        return new Response(JSON.stringify({ status: 429, message: 'Too many requests. Please try again later.' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '900' },
+        })
+      }
+      return json({ message: 'Email is already in use' }, 409)
+    }
     if (path === '/api/auth/logout') {
       logoutRequests++
       if (fault === 'logout-csrf') return json({}, 403)
@@ -172,6 +190,34 @@ async function sessionScenario(mode) {
     return
   }
 
+  if (mode === 'rate-limit') {
+    await waitFor(loginScreen, 'sign-in after initial 401')
+    signIn('alice', 'Browser-test-password')
+    await waitFor(
+      () => text('.auth-card [role="alert"]') === 'Too many sign-in attempts. Please wait 45 seconds and try again.',
+      'login 429 alert',
+    )
+    check(find('#login-password').value === '', 'Login password was not cleared after 429')
+    check(loginRequests === 1, 'Login 429 triggered automatic retries')
+
+    find('.auth-switch button').click()
+    await waitFor(() => find('#register-title'), 'registration form')
+    change('#register-username', 'new-account')
+    change('#register-email', 'student@example.test')
+    change('#register-password', 'Synthetic-password')
+    change('#register-confirm-password', 'Synthetic-password')
+    find('.auth-card form').requestSubmit()
+    await waitFor(
+      () => text('.auth-card [role="alert"]') === 'Too many registration attempts. Please wait about 15 minutes and try again.',
+      'registration 429 alert',
+    )
+    check(find('#register-password').value === '' && find('#register-confirm-password').value === '',
+      'Registration passwords were not cleared after 429')
+    check(registerRequests === 1, 'Registration 429 triggered automatic retries')
+    assertNoTracker()
+    return
+  }
+
   if (mode === 'network') {
     await waitFor(() => text('.auth-card').includes('Connection unavailable'), 'session-check connection error')
     check(!loginScreen() && trackerRequests === 0, 'Network failure was treated as a confirmed signed-out session')
@@ -260,6 +306,7 @@ async function sessionScenario(mode) {
 
 for (const [mode, description] of [
   ['guest', 'initial 401 shows sign-in and preserves login and registration errors'],
+  ['rate-limit', 'HTTP 429 on login and registration displays understandable retry alerts without retrying'],
   ['network', 'session-check network failure offers a retry and restores a valid account'],
   ['expiry', 'valid session restores and only private 401 responses clear the tracker'],
   ['logout-race', 'expiry during logout clears the tracker before allowing another sign-in'],

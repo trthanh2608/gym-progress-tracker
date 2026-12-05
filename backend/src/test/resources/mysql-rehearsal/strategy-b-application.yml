@@ -22,3 +22,14 @@ server:
 logging:
   level:
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: OFF
+
+# Rehearsal-only ceiling so synthetic alias/race loops from 127.0.0.1 are not throttled.
+gym:
+  security:
+    rate-limit:
+      login:
+        max-requests: 100
+      register:
+        max-requests: 100
+      csrf:
+        max-requests: 200

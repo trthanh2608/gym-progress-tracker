@@ -47,7 +47,8 @@ class DemoDatabaseConfigTest {
     @ValueSource(strings = {"spring.datasource.url=jdbc:mysql://127.0.0.1:3306/gym_tracker",
             "spring.datasource.jndi-name=java:comp/env/jdbc/GymTracker", "spring.datasource.username=root",
             "spring.jpa.hibernate.ddl-auto=update", "spring.sql.init.mode=always", "spring.flyway.enabled=true",
-            "server.address=0.0.0.0", "server.servlet.session.cookie.secure=false"})
+            "server.address=0.0.0.0", "server.servlet.session.cookie.secure=false",
+            "server.forward-headers-strategy=framework", "gym.security.rate-limit.enabled=false"})
     void refusesUnsafeOverridesBeforeConnecting(String override) {
         demo().withPropertyValues(override)
                 .run(app -> assertThat(app.getStartupFailure()).hasRootCauseMessage("Unsafe demo profile or datasource override."));

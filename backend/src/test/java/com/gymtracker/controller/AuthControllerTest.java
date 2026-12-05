@@ -9,6 +9,7 @@ import com.gymtracker.dto.RegistrationRequest;
 import com.gymtracker.exception.GlobalExceptionHandler;
 import com.gymtracker.model.User;
 import com.gymtracker.repository.UserRepository;
+import com.gymtracker.security.AuthRateLimiter;
 import com.gymtracker.service.RegistrationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,9 @@ class AuthControllerTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
+    @Autowired
+    private AuthRateLimiter rateLimiter;
+
     @MockBean
     private UserRepository userRepository;
 
@@ -62,6 +66,7 @@ class AuthControllerTest {
 
     @BeforeEach
     void setUp() {
+        rateLimiter.clear();
         when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> {
             savedUser = invocation.getArgument(0);
             savedUser.setId(42L);

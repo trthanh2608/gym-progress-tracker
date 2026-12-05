@@ -13,6 +13,46 @@ export function startTrackerSession(onExpired) {
   }
 }
 
+const MAX_RETRY_AFTER_SECONDS = 86_400
+
+function parseRetryAfterHeader(response) {
+  const raw = response.headers?.get?.('Retry-After')?.trim()
+  if (!raw) return null
+  if (/^\d+$/.test(raw)) {
+    const seconds = Number(raw)
+    if (seconds >= 1) return Math.min(MAX_RETRY_AFTER_SECONDS, seconds)
+    return null
+  }
+  const timestamp = Date.parse(raw)
+  if (Number.isFinite(timestamp)) {
+    const delta = Math.ceil((timestamp - Date.now()) / 1000)
+    if (delta >= 1) return Math.min(MAX_RETRY_AFTER_SECONDS, delta)
+  }
+  return null
+}
+
+async function buildRateLimitMessage(response, prefix) {
+  let seconds = parseRetryAfterHeader(response)
+  if (seconds == null) {
+    const body = await response.json().catch(() => null)
+    const candidate = body?.retryAfterSeconds
+    if (Number.isInteger(candidate) && candidate >= 1) {
+      seconds = Math.min(MAX_RETRY_AFTER_SECONDS, candidate)
+    }
+  }
+  if (seconds == null) {
+    return `${prefix}. Please wait a moment and try again.`
+  }
+  if (seconds === 1) {
+    return `${prefix}. Please wait 1 second and try again.`
+  }
+  if (seconds < 60) {
+    return `${prefix}. Please wait ${seconds} seconds and try again.`
+  }
+  const minutes = Math.ceil(seconds / 60)
+  return `${prefix}. Please wait about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} and try again.`
+}
+
 // Cookies stay in the browser's cookie jar. Fetch a fresh CSRF token for every write,
 // so login/logout token rotation and session expiry cannot leave a cached token behind.
 async function apiFetch(url, options = {}) {
@@ -27,10 +67,16 @@ async function apiFetch(url, options = {}) {
       signal,
     })
     if (!csrfResponse.ok) {
+      if (csrfResponse.status === 429) {
+        throw new Error(await buildRateLimitMessage(csrfResponse, 'Too many requests'))
+      }
       throw new Error('Unable to retrieve the security token. Please try again.')
     }
-    const csrf = await csrfResponse.json()
+    const csrf = await csrfResponse.json().catch(() => null)
     signal?.throwIfAborted()
+    if (!csrf?.headerName || !csrf?.token) {
+      throw new Error('Unable to retrieve the security token. Please try again.')
+    }
     headers.set(csrf.headerName, csrf.token)
   }
   return fetch(url, { ...options, headers, credentials: 'include' })
@@ -80,8 +126,11 @@ export async function getCurrentUser({ signal } = {}) {
   return response.json()
 }
 
-async function checkAuthResponse(response, fallbackMessage) {
+async function checkAuthResponse(response, fallbackMessage, rateLimitPrefix = 'Too many requests') {
   if (response.ok) return
+  if (response.status === 429) {
+    throw new Error(await buildRateLimitMessage(response, rateLimitPrefix))
+  }
   if (response.status === 403) {
     throw new Error('Your session could not be verified. Please try again.')
   }
@@ -107,7 +156,11 @@ export async function login({ username, password }) {
     body: JSON.stringify({ username: username.trim(), password }),
   })
   if (response.status === 401) throw new Error('Invalid username or password.')
-  await checkAuthResponse(response, 'Unable to sign in right now. Please try again.')
+  await checkAuthResponse(
+    response,
+    'Unable to sign in right now. Please try again.',
+    'Too many sign-in attempts',
+  )
   // The caller retrieves /me to confirm that the browser retained the session cookie.
 }
 
@@ -117,7 +170,11 @@ export async function register({ username, email, password }) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username: username.trim(), email: email.trim(), password }),
   })
-  await checkAuthResponse(response, 'Unable to create your account right now. Please try again.')
+  await checkAuthResponse(
+    response,
+    'Unable to create your account right now. Please try again.',
+    'Too many registration attempts',
+  )
   // Registration creates an account, not an authenticated session.
 }
 

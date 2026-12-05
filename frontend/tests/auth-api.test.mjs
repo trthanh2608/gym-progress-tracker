@@ -294,3 +294,72 @@ test('cancelling a progress chart request leaves the tracker active', async (t) 
   assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true)
   assert.equal(expired.mock.callCount(), 0)
 })
+
+const rateLimited = (headers = {}, body = { message: 'untrusted-detail' }) => new Response(JSON.stringify(body), {
+  status: 429,
+  headers: { 'Content-Type': 'application/json', ...headers },
+})
+
+test('login 429 displays Retry-After cleanly, never echoes server text, and never retries', async (t) => {
+  const expired = t.mock.fn()
+  t.after(startTrackerSession(expired))
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => url.endsWith('/csrf')
+    ? json({ headerName: 'X-CSRF-TOKEN', token: 'token' })
+    : rateLimited({ 'Retry-After': '45' }, { message: 'internal-secret-detail' }))
+
+  await assert.rejects(login(credentials), {
+    message: 'Too many sign-in attempts. Please wait 45 seconds and try again.',
+  })
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.equal(expired.mock.callCount(), 0)
+})
+
+test('login 429 formats singular second, minutes, and safe fallback without Retry-After', async (t) => {
+  let step = 0
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/csrf')) return json({ headerName: 'X-CSRF-TOKEN', token: 'token' })
+    step++
+    if (step === 1) return rateLimited({ 'Retry-After': '1' })
+    if (step === 2) return rateLimited({ 'Retry-After': '120' })
+    if (step === 3) return rateLimited({}, { retryAfterSeconds: 30, message: 'untrusted' })
+    return rateLimited({ 'Retry-After': 'not-a-valid-header' }, { message: 'untrusted' })
+  })
+
+  await assert.rejects(login(credentials), {
+    message: 'Too many sign-in attempts. Please wait 1 second and try again.',
+  })
+  await assert.rejects(login(credentials), {
+    message: 'Too many sign-in attempts. Please wait about 2 minutes and try again.',
+  })
+  await assert.rejects(login(credentials), {
+    message: 'Too many sign-in attempts. Please wait 30 seconds and try again.',
+  })
+  await assert.rejects(login(credentials), {
+    message: 'Too many sign-in attempts. Please wait a moment and try again.',
+  })
+})
+
+test('registration 429 displays understandable retry message without retrying', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (url) => url.endsWith('/csrf')
+    ? json({ headerName: 'X-CSRF-TOKEN', token: 'token' })
+    : rateLimited({ 'Retry-After': '900' }))
+
+  await assert.rejects(register({ ...credentials, email: publicUser.email }), {
+    message: 'Too many registration attempts. Please wait about 15 minutes and try again.',
+  })
+  assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('CSRF 429 stops the write and reports safe retry guidance without retrying', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => rateLimited({ 'Retry-After': '25' }))
+  await assert.rejects(login(credentials), {
+    message: 'Too many requests. Please wait 25 seconds and try again.',
+  })
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('malformed CSRF payload fails safely without posting credentials', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => json({ unexpected: true }))
+  await assert.rejects(login(credentials), /Unable to retrieve the security token/)
+  assert.equal(fetch.mock.callCount(), 1)
+})

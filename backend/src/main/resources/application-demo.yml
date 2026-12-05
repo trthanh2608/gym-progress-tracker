@@ -1,6 +1,12 @@
 server:
   address: 127.0.0.1
   port: 0
+  forward-headers-strategy: none
+
+gym:
+  security:
+    rate-limit:
+      enabled: true
 
 spring:
   datasource:

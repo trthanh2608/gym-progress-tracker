@@ -17,6 +17,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.orm.jpa.JpaTransactionManager;
@@ -45,6 +46,10 @@ final class LegacyJpaAuth implements AutoCloseable {
 
     LegacyJpaAuth(DataSource verifiedSource) {
         context.setServletContext(new MockServletContext());
+        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("rehearsalRateLimit", Map.of(
+                "gym.security.rate-limit.login.max-requests", "100",
+                "gym.security.rate-limit.register.max-requests", "100",
+                "gym.security.rate-limit.csrf.max-requests", "200")));
         context.addBeanFactoryPostProcessor(factory -> {
             factory.registerSingleton("verifiedMysql", verifiedSource);
             factory.registerSingleton("legacySqlInspector", (StatementInspector) sql -> {

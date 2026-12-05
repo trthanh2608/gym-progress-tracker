@@ -5,6 +5,8 @@ from collections import deque
 import os
 from pathlib import Path
 import re
+import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -56,6 +58,87 @@ def verified_backend_port(process, lines):
     raise RuntimeError("The loopback demo backend did not become ready.\n" + "\n".join(tuple(lines)[-25:]))
 
 
+def find_openssl():
+    candidates = [
+        shutil.which("openssl"),
+        r"C:\Program Files\Git\usr\bin\openssl.exe",
+        r"C:\Program Files\Git\mingw64\bin\openssl.exe",
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return str(Path(candidate).resolve())
+    raise RuntimeError("OpenSSL executable not found locally (checked PATH and Git for Windows).")
+
+
+def generate_ephemeral_tls(tls_dir):
+    """Generate a temporary local CA and leaf cert for localhost/127.0.0.1 without modifying the OS trust store."""
+    openssl = find_openssl()
+    tls_dir.mkdir(parents=True, exist_ok=True)
+    ca_key = tls_dir / "ca.key"
+    ca_crt = tls_dir / "ca.crt"
+    ca_cnf = tls_dir / "ca.cnf"
+    server_key = tls_dir / "server.key"
+    server_csr = tls_dir / "server.csr"
+    server_crt = tls_dir / "server.crt"
+    server_cnf = tls_dir / "server.cnf"
+    ext_file = tls_dir / "server-ext.cnf"
+
+    ca_cnf.write_text(
+        "[req]\n"
+        "distinguished_name=dn\n"
+        "x509_extensions=v3_ca\n"
+        "prompt=no\n"
+        "[dn]\n"
+        "CN=GymTracker-Ephemeral-Local-CA\n"
+        "[v3_ca]\n"
+        "basicConstraints=critical,CA:TRUE\n"
+        "keyUsage=critical,keyCertSign,cRLSign\n"
+        "subjectKeyIdentifier=hash\n",
+        encoding="utf-8",
+    )
+    server_cnf.write_text(
+        "[req]\n"
+        "distinguished_name=dn\n"
+        "prompt=no\n"
+        "[dn]\n"
+        "CN=localhost\n",
+        encoding="utf-8",
+    )
+    ext_file.write_text(
+        "basicConstraints=CA:FALSE\n"
+        "keyUsage=digitalSignature,keyEncipherment\n"
+        "extendedKeyUsage=serverAuth\n"
+        "subjectAltName=DNS:localhost,IP:127.0.0.1\n",
+        encoding="utf-8",
+    )
+
+    def run_openssl(cmd):
+        result = subprocess.run(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            creationflags=subprocess.CREATE_NO_WINDOW, timeout=20,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"OpenSSL failed ({result.returncode}): {result.stderr.strip()}")
+
+    run_openssl([
+        openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+        "-config", str(ca_cnf),
+        "-keyout", str(ca_key), "-out", str(ca_crt), "-days", "1",
+    ])
+    run_openssl([
+        openssl, "req", "-newkey", "rsa:2048", "-nodes",
+        "-config", str(server_cnf),
+        "-keyout", str(server_key), "-out", str(server_csr),
+    ])
+    run_openssl([
+        openssl, "x509", "-req", "-in", str(server_csr),
+        "-CA", str(ca_crt), "-CAkey", str(ca_key), "-CAcreateserial",
+        "-out", str(server_crt), "-days", "1", "-sha256",
+        "-extfile", str(ext_file),
+    ])
+    return ca_crt, server_crt, server_key
+
+
 def run_demo(db, port, server_uuid, args):
     token = uuid.uuid4().hex[:16]
     schema = f"gym_demo_{token}"
@@ -75,8 +158,24 @@ def run_demo(db, port, server_uuid, args):
     subprocess.run(maven, cwd=BACKEND, env=migration_env, check=True, timeout=240)
     jar = BACKEND / "target/gym-tracker-0.0.1-SNAPSHOT.jar"
     java = Path(env["JAVA_HOME"]) / "bin" / "java.exe"
+
+    backend_args = [str(java), "-jar", str(jar), "--spring.profiles.active=demo"]
+    proxy_secret = None
+    tls_files = None
+    if args.https_rehearsal:
+        proxy_secret = secrets.token_hex(32)
+        tls_files = generate_ephemeral_tls(db.data.parent / "tls")
+        env.update(
+            GYM_SECURITY_PROXY_MODE="trusted-proxy",
+            GYM_SECURITY_PROXY_TRUSTED_PROXIES="127.0.0.1",
+            GYM_SECURITY_PROXY_ALLOWED_HOSTS="localhost,127.0.0.1",
+            GYM_SECURITY_PROXY_REQUIRE_TRUSTED_PROXY="true",
+            GYM_SECURITY_PROXY_SHARED_SECRET=proxy_secret,
+            GYM_SECURITY_PROXY_TRUSTED_PROTO="https",
+        )
+
     with subprocess.Popen(
-            [str(java), "-jar", str(jar), "--spring.profiles.active=demo"],
+            backend_args,
             cwd=BACKEND, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             encoding="utf-8", errors="replace",
             creationflags=subprocess.CREATE_NO_WINDOW) as backend:
@@ -89,11 +188,24 @@ def run_demo(db, port, server_uuid, args):
         reader = threading.Thread(target=read_backend_log, daemon=True)
         reader.start()
         try:
-            proxy_env = dict(command_environment(), GYM_API_PORT=verified_backend_port(backend, lines))
-            subprocess.run(["node", "tests/demo-smoke.mjs"], cwd=FRONTEND, env=proxy_env, check=True, timeout=85)
-            if args.serve:
-                subprocess.run(["node", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "0", "--strictPort"],
-                               cwd=FRONTEND, env=proxy_env, check=True)
+            backend_port = verified_backend_port(backend, lines)
+            if args.https_rehearsal:
+                ca_crt, server_crt, server_key = tls_files
+                https_env = dict(
+                    command_environment(),
+                    GYM_API_PORT=backend_port,
+                    GYM_PROXY_SHARED_SECRET=proxy_secret,
+                    GYM_HTTPS_CA_FILE=str(ca_crt),
+                    GYM_HTTPS_CERT_FILE=str(server_crt),
+                    GYM_HTTPS_KEY_FILE=str(server_key),
+                )
+                subprocess.run(["node", "tests/https-proxy-rehearsal.mjs"], cwd=FRONTEND, env=https_env, check=True, timeout=90)
+            else:
+                proxy_env = dict(command_environment(), GYM_API_PORT=backend_port)
+                subprocess.run(["node", "tests/demo-smoke.mjs"], cwd=FRONTEND, env=proxy_env, check=True, timeout=85)
+                if args.serve:
+                    subprocess.run(["node", "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "0", "--strictPort"],
+                                   cwd=FRONTEND, env=proxy_env, check=True)
         finally:
             if backend.poll() is None:
                 backend.terminate()
@@ -106,6 +218,8 @@ def main():
     parser.add_argument("--mysql-bin", type=Path, required=True, help="installed MySQL 8.0 bin directory")
     parser.add_argument("--offline", action="store_true", help="use locally cached Maven dependencies")
     parser.add_argument("--serve", action="store_true", help="keep the loopback demo available after the smoke test")
+    parser.add_argument("--https-rehearsal", action="store_true",
+                        help="run the local-only verified-TLS HTTPS reverse proxy rehearsal against the disposable demo")
     args = parser.parse_args()
     require(os.name == "nt", "The launcher uses Windows MySQL shared memory")
     mysql_bin = args.mysql_bin.resolve(strict=True)

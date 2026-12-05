@@ -35,6 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         classes = {GymTrackerApplication.class, GeneratedIdentityApplicationRehearsal.RaceConfiguration.class},
         properties = {"spring.config.location=classpath:/application.yml", "server.address=127.0.0.1",
+                "gym.security.rate-limit.login.max-requests=20",
+                "gym.security.rate-limit.register.max-requests=20",
                 "spring.datasource.url=" + GeneratedIdentityApplicationRehearsal.VerifiedApplication.UNUSABLE_JDBC_URL})
 @ActiveProfiles("cutover")
 @ContextConfiguration(initializers = MigratedApplicationHttpRehearsal.HttpFixture.class)

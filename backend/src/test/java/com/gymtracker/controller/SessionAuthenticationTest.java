@@ -7,6 +7,7 @@ import com.gymtracker.config.SecurityConfig;
 import com.gymtracker.dto.LoginRequest;
 import com.gymtracker.model.User;
 import com.gymtracker.repository.UserRepository;
+import com.gymtracker.security.AuthRateLimiter;
 import com.gymtracker.security.LoginAuthenticationProvider;
 import com.gymtracker.security.SessionUser;
 import com.gymtracker.service.RegistrationService;
@@ -49,11 +50,13 @@ class SessionAuthenticationTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
     @Autowired private PasswordEncoder encoder;
+    @Autowired private AuthRateLimiter rateLimiter;
     @MockBean private UserRepository users;
     private User user;
 
     @BeforeEach
     void setUp() {
+        rateLimiter.clear();
         user = new User(42L, "gymstudent", "student@example.com", encoder.encode(PASSWORD));
         when(users.findByUsernameIgnoreCase("GYMSTUDENT")).thenReturn(Optional.of(user));
     }

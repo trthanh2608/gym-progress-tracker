@@ -70,6 +70,8 @@ public class DemoDatabaseConfig {
                 || !"never".equals(env.getProperty("spring.sql.init.mode"))
                 || !"false".equals(env.getProperty("spring.flyway.enabled"))
                 || !"127.0.0.1".equals(env.getProperty("server.address"))
+                || !"none".equalsIgnoreCase(env.getProperty("server.forward-headers-strategy", "none"))
+                || !"true".equalsIgnoreCase(env.getProperty("gym.security.rate-limit.enabled", "true"))
                 || !"true".equals(env.getProperty("server.servlet.session.cookie.secure"))
                 || !"true".equals(env.getProperty("server.servlet.session.cookie.http-only"))
                 || !"lax".equalsIgnoreCase(env.getProperty("server.servlet.session.cookie.same-site"))) {

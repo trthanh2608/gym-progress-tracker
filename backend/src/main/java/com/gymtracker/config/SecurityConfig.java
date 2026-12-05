@@ -1,10 +1,19 @@
 package com.gymtracker.config;
 
+import com.gymtracker.security.AuthRateLimitFilter;
+import com.gymtracker.security.AuthRateLimitProperties;
+import com.gymtracker.security.AuthRateLimiter;
+import com.gymtracker.security.InMemoryAuthRateLimiter;
 import com.gymtracker.security.LoginAuthenticationProvider;
+import com.gymtracker.security.TrustedProxyFilter;
+import com.gymtracker.security.TrustedProxyProperties;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
@@ -15,16 +24,36 @@ import org.springframework.security.web.authentication.session.ChangeSessionIdAu
 import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.request.async.WebAsyncManagerIntegrationFilter;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.util.List;
 
 @Configuration
 @Import(CorsConfig.class)
+@EnableConfigurationProperties({AuthRateLimitProperties.class, TrustedProxyProperties.class})
 public class SecurityConfig {
+
+    @Bean
+    public AuthRateLimiter authRateLimiter(AuthRateLimitProperties properties, ObjectProvider<Clock> clockProvider) {
+        return new InMemoryAuthRateLimiter(properties, clockProvider.getIfAvailable(Clock::systemUTC));
+    }
+
+    @Bean
+    public TrustedProxyProperties.ValidatedConfig trustedProxyConfig(
+            TrustedProxyProperties properties, Environment environment) {
+        String forwardStrategy = environment.getProperty("server.forward-headers-strategy", "none");
+        if (!"none".equalsIgnoreCase(forwardStrategy)) {
+            throw new IllegalStateException(
+                    "server.forward-headers-strategy must remain 'none'; use gym.security.proxy.* for verified proxy trust.");
+        }
+        return properties.validateAndResolve();
+    }
 
     @Bean
     public AuthenticationManager authenticationManager(LoginAuthenticationProvider provider) {
@@ -53,13 +82,18 @@ public class SecurityConfig {
             AuthenticationManager authenticationManager,
             HttpSessionSecurityContextRepository contextRepository,
             HttpSessionCsrfTokenRepository csrfRepository,
-            UrlBasedCorsConfigurationSource corsSource) throws Exception {
+            UrlBasedCorsConfigurationSource corsSource,
+            AuthRateLimiter authRateLimiter,
+            TrustedProxyProperties.ValidatedConfig trustedProxyConfig) throws Exception {
         http.authenticationManager(authenticationManager)
+                .addFilterBefore(new TrustedProxyFilter(trustedProxyConfig), WebAsyncManagerIntegrationFilter.class)
+                .addFilterAfter(new AuthRateLimitFilter(authRateLimiter), CsrfFilter.class)
                 .cors(cors -> cors.configurationSource(corsSource))
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfRepository))
                 .securityContext(context -> context.securityContextRepository(contextRepository)
                         .requireExplicitSave(true))
                 .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(HttpMethod.GET, "/api/health/live", "/api/health/ready").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
                                 "/api/auth/logout").permitAll()
