@@ -196,10 +196,19 @@ export async function getWorkoutHistory() {
   return request.json(response)
 }
 
-export const getWorkoutLogs = getWorkoutHistory
+export async function getWorkoutLogs({ signal } = {}) {
+  const request = privateRequest(signal)
+  const response = await request.fetch('/workout-logs')
 
-export async function getBodyWeightLogs() {
-  const request = privateRequest()
+  if (!response.ok) {
+    throw new Error(`Failed to fetch workout logs: ${response.status} ${response.statusText}`)
+  }
+
+  return request.json(response)
+}
+
+export async function getBodyWeightLogs({ signal } = {}) {
+  const request = privateRequest(signal)
   const response = await request.fetch('/body-weight-logs')
 
   if (!response.ok) {
@@ -254,8 +263,8 @@ export async function createNutritionLog(nutritionLog) {
   return request.json(response)
 }
 
-export async function getNutritionLogs() {
-  const request = privateRequest()
+export async function getNutritionLogs({ signal } = {}) {
+  const request = privateRequest(signal)
   const response = await request.fetch('/nutrition-logs')
 
   if (!response.ok) {

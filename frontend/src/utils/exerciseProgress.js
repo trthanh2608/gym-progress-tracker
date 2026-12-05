@@ -1,5 +1,5 @@
-const millisecondsPerDay = 86_400_000
-const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/
+import { calendarDate, millisecondsPerDay, parseCalendarDay } from './calendarDate.js'
+
 const fullDateFormat = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'UTC' })
 const tickDateFormat = new Intl.DateTimeFormat('en', {
   month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
@@ -8,23 +8,6 @@ const weightTickFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 
 const largeWeightTickFormat = new Intl.NumberFormat('en', {
   notation: 'scientific', maximumSignificantDigits: 4,
 })
-
-function calendarDate(year, month, day) {
-  const date = new Date(0)
-  date.setUTCFullYear(year, month - 1, day)
-  return date
-}
-
-function parseCalendarDay(value) {
-  const match = typeof value === 'string' ? datePattern.exec(value) : null
-  if (!match) return null
-  const [year, month, day] = match.slice(1).map(Number)
-  const date = calendarDate(year, month, day)
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day) {
-    return null
-  }
-  return date.getTime() / millisecondsPerDay
-}
 
 export function formatProgressDate(day) {
   return fullDateFormat.format(day * millisecondsPerDay)

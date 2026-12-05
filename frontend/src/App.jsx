@@ -10,7 +10,10 @@ import NutritionHistory from './components/NutritionHistory'
 import Dashboard from './components/Dashboard'
 import Login from './components/Login'
 import Register from './components/Register'
-import { getCurrentUser, getExercises, logout, startTrackerSession } from './services/api'
+import { getBodyWeightLogs, getCurrentUser, getExercises, getNutritionLogs, getWorkoutLogs,
+  logout, startTrackerSession } from './services/api'
+import useTrackerCollection from './hooks/useTrackerCollection'
+import { sortLogsByDate } from './utils/logMeasurements'
 import './App.css';
 import ExerciseProgressChart from './components/ExerciseProgressChart';
 
@@ -20,11 +23,11 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [workoutRefreshKey, setWorkoutRefreshKey] = useState(0)
-  const [weightRefreshKey, setWeightRefreshKey] = useState(0)
-  const [nutritionRefreshKey, setNutritionRefreshKey] = useState(0)
-  const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
   const [selectedExercise, setSelectedExercise] = useState(null)
   const [progressVersions, setProgressVersions] = useState({})
+  const workouts = useTrackerCollection(getWorkoutLogs)
+  const bodyWeights = useTrackerCollection(getBodyWeightLogs, sortLogsByDate)
+  const nutrition = useTrackerCollection(getNutritionLogs, sortLogsByDate)
 
   useEffect(() => {
     async function loadExercises() {
@@ -48,25 +51,15 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
 
   const handleWorkoutAdded = (exerciseId) => {
     setWorkoutRefreshKey((prev) => prev + 1)
-    setDashboardRefreshKey((prev) => prev + 1)
+    workouts.refresh()
     refreshProgress(exerciseId)
-  }
-
-  const handleWeightAdded = () => {
-    setWeightRefreshKey((prev) => prev + 1)
-    setDashboardRefreshKey((prev) => prev + 1)
-  }
-
-  const handleNutritionAdded = () => {
-    setNutritionRefreshKey((prev) => prev + 1)
-    setDashboardRefreshKey((prev) => prev + 1)
   }
 
   return (
     <div className="app-container">
       <Header user={user} onLogout={onLogout} loggingOut={loggingOut} logoutError={logoutError} />
 
-<Dashboard refreshKey={dashboardRefreshKey} />
+      <Dashboard workouts={workouts} bodyWeights={bodyWeights} nutrition={nutrition} />
 
       <main className="cards-grid">
         <DashboardCard
@@ -87,13 +80,13 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
 
       <WorkoutHistory refreshKey={workoutRefreshKey} onSetChanged={refreshProgress} />
 
-      <BodyWeightForm onWeightAdded={handleWeightAdded} />
+      <BodyWeightForm onWeightAdded={bodyWeights.refresh} />
 
-      <BodyWeightHistory refreshKey={weightRefreshKey} />
+      <BodyWeightHistory collection={bodyWeights} />
 
-      <NutritionForm onNutritionAdded={handleNutritionAdded} />
+      <NutritionForm onNutritionAdded={nutrition.refresh} />
 
-      <NutritionHistory refreshKey={nutritionRefreshKey} />
+      <NutritionHistory collection={nutrition} />
 
       <section className="exercises-section">
         <h2>Available Exercises</h2>

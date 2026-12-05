@@ -23,6 +23,7 @@ function browserScenario() {
     row(4, 1, -45, 15, 12), row(5, 2, 0, 61, 5),
     ...Array.from({ length: 24 }, (_, i) => row(10 + i, 3, -i * 28, 40 + i, 8)),
   ]
+  const workouts = sets.map(({ id, exercise, workoutDate }) => ({ id, exercise, workoutDate }))
   const progressRequests = []
   let deferred
   let nextId = 100
@@ -37,6 +38,7 @@ function browserScenario() {
     if (endpoint === '/api/auth/me') return json({ id: 7, username: 'student' })
     if (endpoint === '/api/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'test-token' })
     if (endpoint === '/api/exercises') return json(exercises)
+    if (endpoint === '/api/workout-logs' && method === 'GET') return json(workouts)
     if (endpoint === '/api/workout-logs/history') return json(sets)
     if (endpoint === '/api/body-weight-logs' || endpoint === '/api/nutrition-logs') return json([])
     const progress = /^\/api\/exercises\/(\d+)\/progress$/.exec(endpoint)
@@ -56,6 +58,7 @@ function browserScenario() {
       const { exerciseId, workoutDate, weight, reps } = JSON.parse(options.body)
       const set = { ...row(nextId++, exerciseId, 0, weight, reps), workoutDate }
       sets.push(set)
+      workouts.push({ id: set.id, exercise: set.exercise, workoutDate })
       return json(set)
     }
     const setId = Number(endpoint.split('/').at(-1))

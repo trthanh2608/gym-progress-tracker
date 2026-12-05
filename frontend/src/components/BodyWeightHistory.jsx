@@ -1,34 +1,6 @@
-import { useState, useEffect } from 'react'
-import { getBodyWeightLogs } from '../services/api'
+import { bodyWeightLabel } from '../utils/logMeasurements'
 
-function BodyWeightHistory({ refreshKey }) {
-  const [logs, setLogs] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-
-  useEffect(() => {
-    async function loadLogs() {
-      setLoading(true)
-      setError(null)
-      try {
-        const data = await getBodyWeightLogs()
-        // Ensure records are sorted by date descending (newest first)
-        const sorted = (data || []).slice().sort((a, b) => {
-          const dateA = new Date(a.logDate || a.measurementDate || 0)
-          const dateB = new Date(b.logDate || b.measurementDate || 0)
-          return dateB - dateA
-        })
-        setLogs(sorted)
-      } catch (err) {
-        setError(err.message || 'Failed to load body weight history.')
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    loadLogs()
-  }, [refreshKey])
-
+function BodyWeightHistory({ collection: { records: logs, loading, error } }) {
   return (
     <section className="body-weight-history-section">
       <h2>Body Weight History</h2>
@@ -42,17 +14,12 @@ function BodyWeightHistory({ refreshKey }) {
           <p className="status-message">No body weight records logged yet.</p>
         ) : (
           <ul className="body-weight-history-list">
-            {logs.map((item, index) => {
-              const displayDate = item.logDate || item.measurementDate || 'N/A'
-              return (
-                <li key={item.id || `weight-${index}`} className="body-weight-history-item">
-                  <span className="weight-item-date">{displayDate}</span>
-                  <span className="weight-item-value">
-                    <strong>{item.weight}</strong> kg
-                  </span>
-                </li>
-              )
-            })}
+            {logs.map((item, index) => (
+              <li key={item.id || `weight-${index}`} className="body-weight-history-item">
+                <span className="weight-item-date">{item.logDate ?? 'Date unavailable'}</span>
+                <span className="weight-item-value"><strong>{bodyWeightLabel(item.weight)}</strong></span>
+              </li>
+            ))}
           </ul>
         )
       )}

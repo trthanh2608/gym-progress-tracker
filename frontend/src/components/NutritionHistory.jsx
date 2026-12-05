@@ -1,33 +1,6 @@
-import { useState, useEffect } from 'react'
-import { getNutritionLogs } from '../services/api'
+import { nutritionLabels } from '../utils/logMeasurements'
 
-function NutritionHistory({ refreshKey }) {
-  const [logs, setLogs] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-
-  useEffect(() => {
-    async function loadLogs() {
-      setLoading(true)
-      setError(null)
-      try {
-        const data = await getNutritionLogs()
-        // sort newest first
-        const sorted = (data || []).slice().sort((a, b) => {
-          const dateA = new Date(a.logDate || a.measurementDate || 0)
-          const dateB = new Date(b.logDate || b.measurementDate || 0)
-          return dateB - dateA
-        })
-        setLogs(sorted)
-      } catch (err) {
-        setError(err.message || 'Failed to load nutrition history.')
-      } finally {
-        setLoading(false)
-      }
-    }
-    loadLogs()
-  }, [refreshKey])
-
+function NutritionHistory({ collection: { records: logs, loading, error } }) {
   return (
     <section className="nutrition-history-section">
       <h2>Nutrition History</h2>
@@ -40,20 +13,14 @@ function NutritionHistory({ refreshKey }) {
           <p className="status-message">No nutrition records logged yet.</p>
         ) : (
           <ul className="nutrition-history-list">
-            {logs.map((item, index) => {
-              const displayDate = item.logDate || item.measurementDate || 'N/A'
-              return (
-                <li key={item.id || `nutrition-${index}`} className="nutrition-history-item">
-                  <span className="nutrition-item-date">{displayDate}</span>
-                  <div className="nutrition-values">
-                    <span>{item.calories} kcal</span>
-                    <span>{item.protein} g protein</span>
-                    <span>{item.carbs} g carbs</span>
-                    <span>{item.fat} g fat</span>
-                  </div>
-                </li>
-              )
-            })}
+            {logs.map((item, index) => (
+              <li key={item.id || `nutrition-${index}`} className="nutrition-history-item">
+                <span className="nutrition-item-date">{item.logDate ?? 'Date unavailable'}</span>
+                <div className="nutrition-values">
+                  {nutritionLabels(item).map(label => <span key={label}>{label}</span>)}
+                </div>
+              </li>
+            ))}
           </ul>
         )
       )}

@@ -71,6 +71,12 @@ async function sessionScenario(mode) {
     trackerRequests++
     if (path === '/api/exercises') return json(exercises)
     if (!account) return json({}, 401)
+    if (path === '/api/workout-logs' && method === 'GET') {
+      const workout = { id: account.user.id, exercise: exercises[0], workoutDate: date }
+      const workouts = account === accounts.alice ? [workout, { ...workout, id: 101 }] : [workout]
+      if (fault === 'hold-old' && account === accounts.alice) return hold('workouts', workouts, options.signal)
+      return json(workouts)
+    }
     if (path === '/api/workout-logs/history') {
       const history = [{
         id: account.user.id, exerciseSetId: account.user.id, exercise: exercises[0],
@@ -226,8 +232,8 @@ async function sessionScenario(mode) {
   fault = 'hold-old'
   openChart(1)
   submitWorkout()
-  await waitFor(() => held.filter(request => request.kind === 'history').length === 2 &&
-    held.some(request => request.kind === 'progress'), 'old account requests held in flight')
+  await waitFor(() => ['history', 'workouts', 'progress'].every(kind => held.some(request => request.kind === kind)),
+    'old account requests held in flight')
   find('.logout-button').click()
   await waitFor(loginScreen, 'sign-in after successful logout')
   check(document.body.textContent.includes('You have been logged out.'), 'Successful logout notice is missing')
@@ -241,14 +247,14 @@ async function sessionScenario(mode) {
   await seeAccount(accounts.bob)
   check(!find('.exercise-progress'), 'New account inherited the old chart selection')
   await showChart(accounts.bob)
-  const oldHistory = held.filter(request => request.kind === 'history')
-  oldHistory[0].finish()
-  oldHistory[1].finish(401)
+  held.find(request => request.kind === 'workouts').finish()
+  held.find(request => request.kind === 'history').finish(401)
   await new Promise(resolve => setTimeout(resolve, 30))
 
   check(isSignedIn('bob') && !document.body.textContent.includes(expiryMessage), 'Old 401 expired the new account')
   check(text('.workout-history-section').includes('bob workout') && !document.body.textContent.includes('alice workout'),
     'Old response overwrote the new history')
+  check(text('.dashboard-card .dashboard-value') === '1', 'Old workout count replaced the new account count')
   check(find('.exercise-progress__point').ariaLabel.includes('48.5 kg'), 'New account chart was replaced')
 }
 

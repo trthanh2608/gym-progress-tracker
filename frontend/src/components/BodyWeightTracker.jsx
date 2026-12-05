@@ -1,18 +1,16 @@
-import { useState } from 'react'
 import BodyWeightForm from './BodyWeightForm'
 import BodyWeightHistory from './BodyWeightHistory'
+import useTrackerCollection from '../hooks/useTrackerCollection'
+import { getBodyWeightLogs } from '../services/api'
+import { sortLogsByDate } from '../utils/logMeasurements'
 
 function BodyWeightTracker() {
-  const [refreshKey, setRefreshKey] = useState(0)
-
-  const handleWeightAdded = () => {
-    setRefreshKey((prev) => prev + 1)
-  }
+  const bodyWeights = useTrackerCollection(getBodyWeightLogs, sortLogsByDate)
 
   return (
     <div className="body-weight-tracker">
-      <BodyWeightForm onWeightAdded={handleWeightAdded} />
-      <BodyWeightHistory refreshKey={refreshKey} />
+      <BodyWeightForm onWeightAdded={bodyWeights.refresh} />
+      <BodyWeightHistory collection={bodyWeights} />
     </div>
   )
 }
