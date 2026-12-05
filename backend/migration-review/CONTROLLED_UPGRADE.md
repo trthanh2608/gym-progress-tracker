@@ -56,6 +56,8 @@ Lần chạy cuối trên OpenJDK 17.0.21.1 đạt 23 ca MySQL cô lập, gồm 
 
 Đây là tài liệu để duyệt. Chưa có bước nào bên dưới được thực hiện trên `gym_tracker`.
 
+Xem [Task 2.7.3E](BACKUP_RESTORE_WINDOWS.md) để chuẩn bị dump, xác minh restore và thu bằng chứng GO/NO-GO trên Windows.
+
 1. Xác nhận phê duyệt, danh tính server, hostname, cổng, UUID, datadir và schema đích. Xác định tài khoản vận hành riêng với quyền vừa đủ. Dừng trước khi mở kết nối nếu không đối chiếu được thông tin.
 2. Lấy backup được bảo vệ. Khôi phục nó vào instance tách biệt và kiểm tra số hàng, tài khoản, hash, quan hệ, metadata và lịch sử. Ghi lại thời gian phục hồi và đường dẫn an toàn. Dừng khi chưa chứng minh backup khôi phục được.
 3. Diễn tập với bản sao tương đương. Đến cửa sổ nâng cấp đã duyệt, chặn toàn bộ ghi vào schema từ ứng dụng và công cụ khác, đợi giao dịch đang mở kết thúc và xác nhận điểm khôi phục cuối cùng. Giữ DBA truy cập theo quyền đã duyệt.

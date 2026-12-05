@@ -58,3 +58,5 @@ The [Task 2.7.3B Flyway rehearsal](migration-review/FLYWAY_REHEARSAL.md) adds op
 The current [Strategy B application rehearsal](migration-review/STRATEGY_B_APPLICATION.md) uses the real Boot application, JPA repositories and generated unique columns on disposable MySQL. The launcher stages only V1 and the Strategy B V2 for this path. The binary-key V2/V3 and their suite are retained as historical evidence.
 
 [Task 2.7.3D](migration-review/CONTROLLED_UPGRADE.md) adds read-only preflight on synthetic data, real loopback HTTP smoke tests, bounded metadata-lock measurements and a future upgrade runbook.
+
+[Task 2.7.3E](migration-review/BACKUP_RESTORE_WINDOWS.md) provides the Windows backup and disposable restore procedure, a read-only manifest and the evidence required before any authorized upgrade.
