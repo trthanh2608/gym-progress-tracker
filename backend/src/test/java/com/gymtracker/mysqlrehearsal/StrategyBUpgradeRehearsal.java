@@ -57,6 +57,17 @@ class StrategyBUpgradeRehearsal {
         }
         var jdbc = new JdbcTemplate(source);
         seedLegacyAccounts(jdbc);
+        UpgradePreflight.inspect(source).requireCleanLegacy();
+
+        jdbc.update("UPDATE users SET password = ? WHERE id = ?", "synthetic-unknown-format", 17);
+        var beforeCredentialCheck = snapshot(jdbc, false);
+        var credentialOnly = UpgradePreflight.inspect(source);
+        assertThat(credentialOnly.findings()).containsExactlyEntriesOf(
+                Map.of("users.credential_missing_or_invalid_shape", 1L));
+        assertThatThrownBy(credentialOnly::requireCleanLegacy).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Read-only preflight blocked upgrade");
+        assertThat(snapshot(jdbc, false)).isEqualTo(beforeCredentialCheck);
+
         String hash = new BCryptPasswordEncoder().encode(PASSWORD);
         jdbc.update("INSERT INTO users (username,email,password) VALUES (?,?,?)", "\u0131a", "\u0131a@example.test", hash);
         jdbc.update("INSERT INTO users (username,email,password) VALUES (NULL,NULL,?)", hash);

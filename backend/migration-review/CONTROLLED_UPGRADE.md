@@ -28,6 +28,18 @@ Tệp [preflight chỉ đọc](preflight_legacy.sql) xuất cấu hình, metadat
 
 Fixture sạch có số lỗi bằng 0. Fixture lỗi có một nhóm username và một nhóm email trùng theo `UPPER()`, mỗi nhóm hai hàng. Có một username `NULL`, một email `NULL`, hai username và hai email thiếu hoặc lỗi, một workout thiếu owner, một nutrition mồ côi, một set lỗi và một số cân nặng lỗi. Fixture mồ côi cố tình thiếu một khóa ngoại để kiểm tra bộ đếm. Tất cả bị chặn trước baseline. Snapshot trước/sau preflight giống nhau. Bộ thử cũng kiểm tra báo cáo thấy hai cột sinh và hai chỉ mục sau V2.
 
+### Đề xuất duyệt riêng cho lỗi xác thực có sẵn
+
+Task 2.7.3F.2 xác nhận cả 37 dòng trong bản phục hồi khớp snapshot và cấu trúc khớp V1. Preflight tìm thấy một giá trị mật khẩu khác rỗng có định dạng chưa nhận diện, với năm giá trị còn lại đúng mẫu BCrypt. Kết quả định dạng chưa xác định được nguồn gốc hoặc nội dung của giá trị. Luồng xác thực hiện tại từ chối giá trị này. [V2 Strategy B](strategy-b/V2__enforce_legacy_account_uniqueness.sql) chỉ thêm hai cột sinh từ `UPPER(username)` và `UPPER(email)` cùng các chỉ mục duy nhất.
+
+Chính sách hiện hành vẫn chặn khi có bất kỳ kết quả preflight khác 0. Các điều kiện bắt buộc gồm xác minh identity môi trường và tính toàn vẹn bản phục hồi, schema V1, kiểu cột, collation, định danh hợp lệ và không trùng, khóa ngoại, quyền sở hữu, lịch sử migration, cùng các kiểm tra dữ liệu còn lại. Giữ báo cáo lỗi xác thực với số đếm và hồ sơ khôi phục tài khoản riêng.
+
+Chỉ xem xét ngoại lệ thủ công cho một lần diễn tập được phê duyệt riêng trên **bản sao phái sinh dùng một lần**. Kết quả duy nhất được xem xét là `users.credential_missing_or_invalid_shape`, với đúng những bản ghi đã được ghi nhận trước khi chạy. Mọi điều kiện bắt buộc khác đều phải đạt. Chốt snapshot đối soát và phiên bản ứng dụng trước khi chạy.
+
+- Sau V2, đối soát trong môi trường hạn chế quyền theo ID. Giá trị lưu trữ, gồm cả trạng thái `NULL` nếu có, phải khớp từng byte. ID và mọi liên kết sở hữu phải giữ nguyên. Báo cáo chỉ ghi số đếm và kết quả khớp.
+- Giữ cùng mã xác thực, encoder và ngữ nghĩa tra cứu. Dùng tài khoản giả để kiểm chứng trước và sau rằng BCrypt hợp lệ vẫn đăng nhập được, còn giá trị thiếu, sai mẫu và định dạng không hỗ trợ vẫn bị từ chối. Với dữ liệu thật trong bản sao, đối soát định danh và byte lưu trữ để xác nhận điều kiện xác thực của tài khoản giữ nguyên.
+- Dừng nếu phát sinh lỗi mới, thay đổi ID, liên kết, giá trị lưu trữ hoặc hành vi xác thực. Giữ kết quả lỗi có sẵn trong báo cáo kể cả khi lần diễn tập đạt. Quyết định triển khai trên `gym_tracker` vẫn cần phê duyệt độc lập theo cổng hiện hành.
+
 ## Nâng cấp, ứng dụng và khôi phục
 
 1. **Fresh và legacy.** Cài mới lấy V1 rồi V2. Schema có dữ liệu cần khớp cấu trúc V1, preflight sạch và baseline V1 tường minh trước khi áp dụng V2. Kiểm tra `flyway_schema_history`, giá trị checksum và lần chạy lặp với 0 migration. Bộ thử tạo thư mục migration riêng, giữ `baselineOnMigrate=false` và `cleanDisabled=true`.

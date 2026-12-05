@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -103,6 +104,23 @@ class SessionAuthenticationTest {
         user.setPassword(PASSWORD);
         login(csrf(null), LOGIN, 401);
         assertEquals(PASSWORD, user.getPassword());
+        verify(users, never()).saveAndFlush(any());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   ", "$2b$10$too-short", "{noop}DemoPassphrase!2026", "synthetic-unknown-format"})
+    void unsupportedStoredCredentialsReturnGeneric401WithoutChangingAccount(String storedPassword) throws Exception {
+        user.setPassword(storedPassword);
+        Browser browser = csrf(null);
+
+        MvcResult rejected = login(browser, LOGIN, 401);
+
+        assertEquals("Invalid username or password",
+                mapper.readTree(rejected.getResponse().getContentAsString()).path("message").asText());
+        mvc.perform(get("/api/auth/me").session(browser.session())).andExpect(status().isUnauthorized());
+        assertEquals(storedPassword, user.getPassword());
+        verify(users, never()).save(any());
         verify(users, never()).saveAndFlush(any());
     }
 
