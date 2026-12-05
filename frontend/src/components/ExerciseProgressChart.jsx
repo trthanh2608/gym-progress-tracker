@@ -1,102 +1,180 @@
-import { useEffect, useState } from 'react';
-import { getExerciseProgress } from '../services/api';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { getExerciseProgress } from '../services/api'
+import { aggregateProgress, filterProgress, formatProgressDate, layoutProgress } from '../utils/exerciseProgress'
+import './ExerciseProgressChart.css'
 
-/**
- * Simple SVG line chart showing weight over time for a given exercise.
- * Props:
- *  - exerciseId: number – ID of the exercise to fetch progress for.
- */
-export default function ExerciseProgressChart({ exerciseId }) {
-  const [data, setData] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+const ranges = [
+  { label: '7 Days', days: 7 },
+  { label: '30 Days', days: 30 },
+  { label: '90 Days', days: 90 },
+  { label: 'All Time', days: null },
+]
 
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        const points = await getExerciseProgress(exerciseId);
-        if (!cancelled) {
-          const sorted = (points || []).slice().sort((a, b) => new Date(a.date) - new Date(b.date));
-          setData(sorted);
-        }
-      } catch (e) {
-        if (!cancelled) setError(e.message || 'Failed to load progress');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    load();
-    return () => { cancelled = true; };
-  }, [exerciseId]);
-
-  if (loading) return <p className="status-message">Loading progress…</p>;
-  if (error) return <p className="error-message">Error: {error}</p>;
-  if (!data || data.length === 0) return <p className="status-message">No progress data available.</p>;
-
-  const width = 300;
-  const height = 150;
-  const padding = 30;
-
-  const dates = data.map(d => new Date(d.date));
-  const weights = data.map(d => d.weight);
-
-  const minDate = Math.min(...dates);
-  const maxDate = Math.max(...dates);
-  const minWeight = Math.min(...weights);
-  const maxWeight = Math.max(...weights);
-
-  const dateRange = maxDate - minDate || 1;
-  const weightRange = maxWeight - minWeight || 1;
-
-  const points = data.map(d => {
-    const x = padding + ((new Date(d.date) - minDate) / dateRange) * (width - 2 * padding);
-    const y = height - padding - ((d.weight - minWeight) / weightRange) * (height - 2 * padding);
-    return { x, y, date: d.date, weight: d.weight };
-  });
-
-  const linePath = points.reduce((acc, pt, i) => i === 0 ? `M ${pt.x} ${pt.y}` : `${acc} L ${pt.x} ${pt.y}`, '');
-
-  const xLabels = [];
-  if (points.length) {
-    const first = points[0];
-    const last = points[points.length - 1];
-    const midIdx = Math.floor(points.length / 2);
-    const mid = points[midIdx];
-    xLabels.push({ x: first.x, label: new Date(first.date).toLocaleDateString() });
-    if (midIdx !== 0 && midIdx !== points.length - 1) {
-      xLabels.push({ x: mid.x, label: new Date(mid.date).toLocaleDateString() });
-    }
-    xLabels.push({ x: last.x, label: new Date(last.date).toLocaleDateString() });
-  }
-
-  const yLabels = [
-    { y: height - padding, label: `${minWeight}kg` },
-    { y: padding, label: `${maxWeight}kg` },
-  ];
+export default function ExerciseProgressChart({ exercise, refreshKey, onClose }) {
+  const headingId = useId()
+  const [days, setDays] = useState(null)
 
   return (
-    <div className="exercise-progress-chart" style={{ marginTop: '24px' }}>
-      <svg width="100%" height="auto" viewBox={`0 0 ${width} ${height}`}>
-        <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} stroke="var(--border)" />
-        <line x1={padding} y1={padding} x2={padding} y2={height - padding} stroke="var(--border)" />
-        <path d={linePath} fill="none" stroke="var(--accent)" strokeWidth="2" />
-        {points.map((pt, i) => (
-          <circle key={i} cx={pt.x} cy={pt.y} r="3" fill="var(--accent)" />
+    <section className="exercise-progress" aria-labelledby={headingId}>
+      <header className="exercise-progress__header">
+        <div>
+          <h2 id={headingId}>{exercise.name} progress</h2>
+          <p>Heaviest set per workout date</p>
+        </div>
+        <button type="button" onClick={onClose}>Close</button>
+      </header>
+      <div className="exercise-progress__ranges" role="group" aria-label="Progress time range">
+        {ranges.map(range => (
+          <button key={range.label} type="button" aria-pressed={range.days === days}
+            onClick={() => setDays(range.days)}>
+            {range.label}
+          </button>
         ))}
-        {xLabels.map((l, i) => (
-          <text key={i} x={l.x} y={height - padding + 15} textAnchor="middle" fill="var(--text)" fontSize="10">
-            {l.label}
-          </text>
-        ))}
-        {yLabels.map((l, i) => (
-          <text key={i} x={padding - 5} y={l.y + 4} textAnchor="end" fill="var(--text)" fontSize="10">
-            {l.label}
-          </text>
-        ))}
-      </svg>
-    </div>
-  );
+      </div>
+      <ProgressData key={exercise.id + ':' + refreshKey} exerciseId={exercise.id} days={days} />
+    </section>
+  )
+}
+
+function ProgressData({ exerciseId, days }) {
+  const [points, setPoints] = useState(null)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      if (controller.signal.aborted) return
+      try {
+        const data = await getExerciseProgress(exerciseId, { signal: controller.signal })
+        // A cancelled request can still resolve if the response is already being read.
+        if (!controller.signal.aborted) setPoints(aggregateProgress(data))
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err.message || 'Failed to load progress.')
+      }
+    }
+    queueMicrotask(load)
+    return () => controller.abort()
+  }, [exerciseId])
+
+  if (error) return <p role="alert" className="error-message">{error}</p>
+  if (points === null) return <p role="status" className="status-message">Loading progress…</p>
+  if (points.length === 0) return <p role="status" className="status-message">Log a workout for this exercise to see your progress.</p>
+
+  const visiblePoints = filterProgress(points, days)
+  if (visiblePoints.length === 0) {
+    return <p role="status" className="status-message">No workouts in this range. Choose a longer range to see your progress.</p>
+  }
+  return <ProgressPlot key={days ?? 'all'} points={visiblePoints} />
+}
+
+function repsLabel(point) {
+  return point.reps === null ? 'Reps unavailable' : point.reps + ' reps'
+}
+
+function ProgressPlot({ points }) {
+  const container = useRef(null)
+  const viewport = useRef(null)
+  const pointButtons = useRef([])
+  const [width, setWidth] = useState(0)
+  const [hoveredIndex, setHoveredIndex] = useState(null)
+  const [focusedIndex, setFocusedIndex] = useState(null)
+  const [selectedIndex, setSelectedIndex] = useState(null)
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)))
+    observer.observe(container.current)
+    return () => observer.disconnect()
+  }, [])
+
+  const { axisWidth, plotWidth, height, plotTop, plotBottom, markers, dateTicks, weightTicks } =
+    layoutProgress(points, width)
+  const activeIndex = hoveredIndex ?? focusedIndex ?? selectedIndex
+  const active = markers[activeIndex]
+  const tabStop = focusedIndex ?? selectedIndex ?? markers.length - 1
+  const scrolls = width > 0 && plotWidth + axisWidth > width
+
+  useLayoutEffect(() => {
+    // Open dense histories at the newest records.
+    const element = viewport.current
+    element.scrollLeft = element.scrollWidth - element.clientWidth
+  }, [plotWidth, width])
+
+  function moveFocus(event, index) {
+    const destinations = {
+      ArrowLeft: Math.max(0, index - 1),
+      ArrowRight: Math.min(markers.length - 1, index + 1),
+      Home: 0,
+      End: markers.length - 1,
+    }
+    if (!Object.hasOwn(destinations, event.key)) return
+    event.preventDefault()
+    pointButtons.current[destinations[event.key]]?.focus()
+  }
+
+  return (
+    <>
+      <div className="exercise-progress__plot" ref={container}>
+        <svg aria-hidden="true" focusable="false" width={axisWidth} height={height}
+          className="exercise-progress__axis">
+          <text x={axisWidth - 7} y="12" textAnchor="end">kg</text>
+          {weightTicks.map(tick => (
+            <text key={tick.value} x={axisWidth - 7} y={tick.y} textAnchor="end" dominantBaseline="central">
+              {tick.label}
+            </text>
+          ))}
+        </svg>
+        <div className="exercise-progress__viewport" ref={viewport} tabIndex={-1}>
+          <div className="exercise-progress__canvas" style={{ width: plotWidth }}>
+            <svg aria-hidden="true" focusable="false" width={plotWidth} height={height}
+              className="exercise-progress__axis">
+              {weightTicks.map(tick => (
+                <line key={tick.value} className="exercise-progress__grid" x1="0" y1={tick.y}
+                  x2={plotWidth} y2={tick.y} />
+              ))}
+              <line className="exercise-progress__grid" x1="0" y1={plotBottom} x2={plotWidth} y2={plotBottom} />
+              {active && (
+                <line className="exercise-progress__guide" x1={active.x} y1={plotTop}
+                  x2={active.x} y2={plotBottom} />
+              )}
+              {markers.length > 1 && (
+                <polyline className="exercise-progress__line" fill="none"
+                  points={markers.map(point => point.x + ',' + point.y).join(' ')} />
+              )}
+              {markers.map((point, index) => (
+                <circle key={point.day} className="exercise-progress__marker" cx={point.x} cy={point.y}
+                  r={index === activeIndex ? 6 : 4} />
+              ))}
+              {dateTicks.map(tick => (
+                <text key={tick.x} x={tick.x} y={height - 8} textAnchor="middle">{tick.label}</text>
+              ))}
+            </svg>
+            {markers.map((point, index) => (
+              <button key={point.day} type="button" className="exercise-progress__point"
+                ref={node => { pointButtons.current[index] = node }}
+                style={{ left: point.x, top: point.y }}
+                tabIndex={index === tabStop ? 0 : -1} aria-pressed={index === selectedIndex}
+                aria-label={formatProgressDate(point.day) + ', ' + point.weight + ' kg, ' + repsLabel(point)}
+                onPointerEnter={event => { if (event.pointerType === 'mouse') setHoveredIndex(index) }}
+                onPointerLeave={() => setHoveredIndex(null)}
+                onFocus={() => setFocusedIndex(index)} onBlur={() => setFocusedIndex(null)}
+                onKeyDown={event => moveFocus(event, index)}
+                onClick={() => setSelectedIndex(index === selectedIndex ? null : index)} />
+            ))}
+          </div>
+        </div>
+      </div>
+      <p className="exercise-progress__axis-note">
+        Workout dates are evenly spaced.{scrolls && ' Scroll for earlier dates.'}
+      </p>
+      <div className="exercise-progress__detail" role="status">
+        {active ? (
+          <>
+            <time dateTime={active.date}>{formatProgressDate(active.day)}</time>
+            <strong>{active.weight} kg</strong>
+            <span>{repsLabel(active)}</span>
+          </>
+        ) : <span>Focus, hover over, or tap a point for details.</span>}
+      </div>
+    </>
+  )
 }

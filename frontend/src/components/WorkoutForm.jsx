@@ -61,7 +61,7 @@ function WorkoutForm({ onWorkoutAdded }) {
       setWeight('')
       setReps('')
       if (typeof onWorkoutAdded === 'function') {
-        onWorkoutAdded()
+        onWorkoutAdded(payload.exerciseId)
       }
     } catch (err) {
       setSubmitError(err.message || 'Failed to submit workout.')

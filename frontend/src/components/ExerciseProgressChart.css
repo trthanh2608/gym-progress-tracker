@@ -1,0 +1,138 @@
+.exercise-progress {
+  margin-top: 24px;
+  padding: clamp(12px, 3vw, 24px);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  text-align: left;
+}
+
+.exercise-progress__header,
+.exercise-progress__ranges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.exercise-progress__header {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.exercise-progress__header h2 {
+  margin: 0 0 4px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.exercise-progress__header p,
+.exercise-progress__axis-note {
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.exercise-progress__ranges {
+  margin-bottom: 16px;
+}
+
+.exercise-progress__header button,
+.exercise-progress__ranges button {
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--text-h);
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.exercise-progress__ranges button[aria-pressed='true'] {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+}
+
+.exercise-progress button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.exercise-progress__plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.exercise-progress__viewport {
+  overflow-x: auto;
+}
+
+.exercise-progress__canvas {
+  position: relative;
+}
+
+.exercise-progress__axis {
+  display: block;
+  fill: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.exercise-progress__grid {
+  stroke: var(--border);
+}
+
+.exercise-progress__guide {
+  stroke: var(--accent-border);
+  stroke-dasharray: 3 3;
+}
+
+.exercise-progress__line {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.exercise-progress__marker {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+
+.exercise-progress__point {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.exercise-progress__axis-note {
+  margin: 6px 0 12px;
+}
+
+.exercise-progress__detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 2px;
+  min-height: 3.5rem;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.exercise-progress__detail strong {
+  color: var(--text-h);
+}

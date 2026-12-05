@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { getWorkoutHistory, updateExerciseSet, deleteExerciseSet } from '../services/api'
 
-function WorkoutHistory({ refreshKey }) {
+function WorkoutHistory({ refreshKey, onSetChanged }) {
   const [workouts, setWorkouts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -56,6 +56,7 @@ function WorkoutHistory({ refreshKey }) {
 
           return {
             id: item.id || `workout-${index}`,
+            exerciseId: item.exercise?.id ?? item.workoutLog?.exercise?.id,
             exerciseName,
             workoutDate,
             weight,
@@ -127,6 +128,7 @@ function WorkoutHistory({ refreshKey }) {
       await updateExerciseSet(workout.exerciseSetId, payload)
       handleEditCancel()
       setLocalRefreshKey((prev) => prev + 1)
+      onSetChanged?.(workout.exerciseId)
     } catch (e) {
       alert('Failed to save changes: ' + (e.message || e))
     } finally {
@@ -152,6 +154,7 @@ function WorkoutHistory({ refreshKey }) {
         handleEditCancel()
       }
       setLocalRefreshKey((prev) => prev + 1)
+      onSetChanged?.(workout.exerciseId)
     } catch (e) {
       alert('Failed to delete: ' + (e.message || e))
     } finally {

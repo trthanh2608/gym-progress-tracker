@@ -23,8 +23,8 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
   const [weightRefreshKey, setWeightRefreshKey] = useState(0)
   const [nutritionRefreshKey, setNutritionRefreshKey] = useState(0)
   const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
-  const [selectedExerciseId, setSelectedExerciseId] = useState(null);
-  const [showChart, setShowChart] = useState(false);
+  const [selectedExercise, setSelectedExercise] = useState(null)
+  const [progressVersions, setProgressVersions] = useState({})
 
   useEffect(() => {
     async function loadExercises() {
@@ -41,9 +41,15 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
     loadExercises()
   }, [])
 
-  const handleWorkoutAdded = () => {
+  const refreshProgress = (exerciseId) => {
+    const key = exerciseId ?? 'all'
+    setProgressVersions(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))
+  }
+
+  const handleWorkoutAdded = (exerciseId) => {
     setWorkoutRefreshKey((prev) => prev + 1)
     setDashboardRefreshKey((prev) => prev + 1)
+    refreshProgress(exerciseId)
   }
 
   const handleWeightAdded = () => {
@@ -79,7 +85,7 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
 
       <WorkoutForm onWorkoutAdded={handleWorkoutAdded} />
 
-      <WorkoutHistory refreshKey={workoutRefreshKey} />
+      <WorkoutHistory refreshKey={workoutRefreshKey} onSetChanged={refreshProgress} />
 
       <BodyWeightForm onWeightAdded={handleWeightAdded} />
 
@@ -105,18 +111,19 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
                 <li key={exercise.id} className="exercise-item">
                   <span className="exercise-name">{exercise.name}</span>
                   <span className="exercise-muscle">{exercise.muscleGroup}</span>
-                  <button className="progress-button" onClick={() => { setSelectedExerciseId(exercise.id); setShowChart(true); }}>Progress</button>
+                  <button className="progress-button" onClick={() => setSelectedExercise(exercise)}>Progress</button>
                 </li>
               ))}
             </ul>
           )
         )}
       </section>
-      {showChart && selectedExerciseId && (
-        <div className="chart-modal" style={{ marginTop: '24px' }}>
-          <button className="close-button" onClick={() => setShowChart(false)}>Close</button>
-          <ExerciseProgressChart exerciseId={selectedExerciseId} />
-        </div>
+      {selectedExercise && (
+        <ExerciseProgressChart
+          exercise={selectedExercise}
+          refreshKey={(progressVersions[selectedExercise.id] ?? 0) + (progressVersions.all ?? 0)}
+          onClose={() => setSelectedExercise(null)}
+        />
       )}
     </div>
   )
