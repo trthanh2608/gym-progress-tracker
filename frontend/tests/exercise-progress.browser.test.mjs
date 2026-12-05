@@ -32,7 +32,7 @@ function browserScenario() {
 
   window.confirm = () => true
   window.fetch = async (url, options) => {
-    const endpoint = new URL(url).pathname
+    const endpoint = new URL(url, window.location.href).pathname
     const method = options.method ?? 'GET'
     check(options.credentials === 'include', 'API calls should carry session cookies')
     if (endpoint === '/api/auth/me') return json({ id: 7, username: 'student' })

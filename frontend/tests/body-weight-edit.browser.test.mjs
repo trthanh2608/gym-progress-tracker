@@ -53,7 +53,7 @@ async function bodyWeightScenario(mode) {
   }
 
   window.fetch = async (url, options) => {
-    const path = new URL(url).pathname
+    const path = new URL(url, window.location.href).pathname
     const method = options.method ?? 'GET'
     check(options.credentials === 'include', 'Expected session cookies on each request')
     if (method === 'GET') reads[path] = (reads[path] ?? 0) + 1

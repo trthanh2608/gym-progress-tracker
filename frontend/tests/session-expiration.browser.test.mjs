@@ -42,7 +42,7 @@ async function sessionScenario(mode) {
 
   window.fetch = async (url, options) => {
     check(options.credentials === 'include', 'Requests should include browser cookies')
-    const path = new URL(url).pathname
+    const path = new URL(url, window.location.href).pathname
     const method = options.method ?? 'GET'
     if (path === '/api/auth/me') {
       if (++meRequests === 1) {

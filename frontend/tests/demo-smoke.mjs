@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { build, createServer, preview } from 'vite'
+import { chrome } from './support/browser.mjs'
+
+// This scenario runs in Chrome with the real fetch, cookie jar and Vite proxy.
+async function scenario() {
+  function check(condition, message) {
+    if (!condition) throw new Error(message)
+  }
+  async function waitFor(description, predicate) {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      if (predicate()) return
+      await new Promise(resolve => setTimeout(resolve, 75))
+    }
+    const feedback = document.querySelector('.auth-card [role="alert"], .workout-form-card .error-message')
+    throw new Error('Timed out waiting for ' + description + (feedback ? ': ' + feedback.textContent : ''))
+  }
+  async function api(path, expected = 200, options) {
+    const response = await fetch('/api' + path, options)
+    check(response.status === expected, path + ' returned ' + response.status + ', expected ' + expected)
+    return expected === 200 ? response.json() : undefined
+  }
+  function click(label) {
+    const button = [...document.querySelectorAll('button')].find(element => element.textContent.trim() === label)
+    check(button && !button.disabled, 'Button unavailable: ' + label)
+    button.click()
+  }
+  function fill(id, value) {
+    const field = document.getElementById(id)
+    check(field, 'Missing form field: ' + id)
+    const prototype = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(field, value)
+    field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+  }
+  const password = 'Only-Synthetic-Demo!35'
+  async function register(username) {
+    click('Create an account')
+    await waitFor('registration form', () => document.getElementById('register-username'))
+    fill('register-username', username)
+    fill('register-email', username + '@example.test')
+    fill('register-password', password)
+    fill('register-confirm-password', password)
+    click('Create account')
+    await waitFor('registration confirmation', () =>
+      document.getElementById('login-title') &&
+      document.querySelector('.auth-success')?.textContent.includes('Account created successfully'))
+  }
+  async function signIn(username) {
+    fill('login-username', username)
+    fill('login-password', password)
+    click('Sign in')
+    await waitFor('signed-in tracker', () => document.querySelector('.header-account strong')?.textContent === username)
+    const current = await api('/auth/me')
+    check(current.username === username, 'Unexpected current user')
+  }
+  async function signOut() {
+    click('Log out')
+    await waitFor('login on logout', () => document.getElementById('login-title'))
+    await api('/auth/me', 401)
+  }
+  function totalWorkouts() {
+    const card = [...document.querySelectorAll('.dashboard-card')].find(item => item.querySelector('h3')?.textContent === 'Total Workouts')
+    return card?.querySelector('.dashboard-value')?.textContent
+  }
+
+  await waitFor('guest React login', () => document.getElementById('login-title'))
+  const catalog = await api('/exercises')
+  const squat = catalog.find(exercise => exercise.name === 'Barbell Back Squat')
+  check(catalog.length === 9 && squat, 'Unexpected public demo catalog')
+  await api('/workout-logs', 401)
+  await api('/auth/login', 403, { method: 'POST' })
+  await register('DemoFixtureA')
+  await signIn('DemoFixtureA')
+  const csrf = await api('/auth/csrf')
+  check(typeof csrf.headerName === 'string' && csrf.token.length > 0, 'Missing CSRF information')
+  await waitFor('seeded exercise options', () => document.querySelector('#exercise')?.options.length === 10)
+  fill('exercise', String(squat.id))
+  fill('workoutDate', '2026-01-15')
+  fill('weight', '23.5')
+  fill('reps', '8')
+  click('Submit Workout')
+  await waitFor('workout history and dashboard', () =>
+    document.querySelector('.workout-history-item')?.textContent.includes('Barbell Back Squat') &&
+    document.querySelector('.workout-history-item')?.textContent.includes('23.5') && totalWorkouts() === '1')
+
+  const workouts = await api('/workout-logs')
+  const sets = await api('/exercise-sets')
+  check(workouts.length === 1 && sets.length === 1, 'Expected one workout and one initial set')
+  check(sets[0].weight === 23.5 && sets[0].reps === 8 && sets[0].setNumber === 1, 'Initial set values changed')
+  check((await api('/exercises/' + squat.id + '/progress')).length === 1, 'Owner did not see progress')
+  await signOut()
+
+  await register('DemoFixtureB')
+  await signIn('DemoFixtureB')
+  await waitFor('empty history and dashboard on B', () =>
+    document.querySelector('.workout-history-section')?.textContent.includes('No workouts logged yet') &&
+    totalWorkouts() === '0')
+  for (const path of ['/workout-logs', '/workout-logs/history', '/exercise-sets', '/exercises/' + squat.id + '/progress']) {
+    check((await api(path)).length === 0, 'Other account received private records from ' + path)
+  }
+  await api('/workout-logs/' + workouts[0].id, 404)
+  await api('/exercise-sets/' + sets[0].id, 404)
+}
+
+assert.ok(chrome, 'Install Chrome or set CHROME_BIN for the fullstack smoke test')
+assert.match(process.env.GYM_API_PORT ?? '', /^\d{4,5}$/, 'Use backend/demo/run_demo.py to start an isolated backend')
+assert.notEqual(process.env.GYM_API_PORT, '8080', 'The smoke test requires a dedicated backend port')
+const listen = { host: '127.0.0.1', port: 0, strictPort: true }
+const dev = await createServer({ server: listen, logLevel: 'error' })
+try {
+  await dev.listen()
+  const catalog = await fetch('http://127.0.0.1:' + dev.httpServer.address().port + '/api/exercises',
+    { signal: AbortSignal.timeout(5000) })
+  assert.equal(catalog.status, 200)
+  assert.equal((await catalog.json()).length, 9)
+  console.log('PASS Vite development /api proxy receives the real seeded catalog.')
+} finally {
+  await dev.close()
+}
+
+await build({ logLevel: 'error' })
+const vite = await preview({ preview: listen, logLevel: 'error' })
+const profile = await mkdtemp(join(tmpdir(), 'gym-demo-chrome-'))
+let browser
+let socket
+try {
+  const url = 'http://127.0.0.1:' + vite.httpServer.address().port + '/'
+  browser = spawn(chrome, ['--headless', '--disable-gpu', '--no-first-run', '--disable-background-networking',
+    '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', windowsHide: true })
+
+  let debuggerPort
+  for (let attempt = 0; attempt < 100 && !debuggerPort; attempt++) {
+    assert.equal(browser.exitCode, null, 'Chrome exited before opening its loopback debugging port')
+    debuggerPort = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').then(info => info.split(/\s/)[0], () => null)
+    if (!debuggerPort) await delay(100)
+  }
+  assert.match(debuggerPort ?? '', /^\d+$/, 'Chrome debugging port was not ready')
+  let page
+  for (let attempt = 0; attempt < 40 && !page; attempt++) {
+    const pages = await fetch('http://127.0.0.1:' + debuggerPort + '/json/list', { signal: AbortSignal.timeout(5000) })
+      .then(response => response.json())
+    page = pages.find(item => item.type === 'page' && item.url === 'about:blank')
+    if (!page) await delay(100)
+  }
+  assert.ok(page, 'Chrome did not create its initial tab')
+  socket = new WebSocket(page.webSocketDebuggerUrl)
+  await once(socket, 'open', { signal: AbortSignal.timeout(5000) })
+
+  let id = 0
+  async function call(method, params = {}) {
+    const request = ++id
+    const timeout = AbortSignal.timeout(65_000)
+    const response = new Promise((resolve, reject) => {
+      timeout.addEventListener('abort', () => reject(timeout.reason), { once: true })
+      socket.addEventListener('message', function receive(event) {
+        const data = JSON.parse(event.data)
+        if (data.id !== request) return
+        socket.removeEventListener('message', receive)
+        if (data.error) reject(new Error(method + ': ' + data.error.message))
+        else resolve(data.result)
+      })
+    })
+    socket.send(JSON.stringify({ id: request, method, params }))
+    return response
+  }
+  await call('Page.enable')
+  const navigation = await call('Page.navigate', { url })
+  assert.ok(!navigation.errorText, navigation.errorText)
+  let ready
+  for (let attempt = 0; attempt < 80 && !ready; attempt++) {
+    const result = await call('Runtime.evaluate', {
+      expression: 'location.href === ' + JSON.stringify(url) + ' && !!document.getElementById("login-title")',
+    }).catch(error => {
+      if (!/context was destroyed|Cannot find default execution context/.test(error.message)) throw error
+    })
+    ready = result?.result?.value
+    if (!ready) await delay(100)
+  }
+  assert.ok(ready, 'The React login did not load at the Vite origin')
+  const outcome = await call('Runtime.evaluate', { expression: '(' + scenario.toString() + ')()', awaitPromise: true })
+  assert.ok(!outcome.exceptionDetails, outcome.exceptionDetails?.exception?.description)
+  const { cookies } = await call('Network.getCookies', { urls: [url] })
+  const session = cookies.find(cookie => cookie.name === 'JSESSIONID')
+  assert.ok(session?.secure && session.httpOnly && session.sameSite === 'Lax', 'Expected Secure, HttpOnly, SameSite=Lax')
+  console.log('PASS real React → same-origin Vite /api → Spring → disposable MySQL; catalog, CSRF, workout, history, dashboard, logout and A/B ownership.')
+} finally {
+  socket?.close()
+  if (browser?.pid && browser.exitCode === null) {
+    const closed = once(browser, 'close')
+    browser.kill()
+    await closed
+  }
+  await vite.close()
+  await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 })
+}

@@ -38,7 +38,7 @@ async function reportScenario(scenario, argument) {
 
 export async function runBrowserScenario(scenario, argument = null) {
   bundle ??= build({
-    ...config, configFile: false, logLevel: 'silent',
+    ...config({ command: 'build' }), configFile: false, logLevel: 'silent',
     root: fileURLToPath(new URL('../../', import.meta.url)),
     build: { write: false, emptyOutDir: false, copyPublicDir: false },
   })

@@ -47,7 +47,7 @@ test('nutrition PUT and DELETE keep the session and fetch fresh CSRF tokens for 
   assert.deepEqual(await updateNutritionLog(25, { ...entry, userId: 19, user: { id: 19 } }), entry)
   assert.equal(await deleteNutritionLog(25), undefined)
   assert.equal(csrfCalls, 2)
-  assert.deepEqual(requests.map(({ url, options }) => [new URL(url).pathname, options.method]), [
+  assert.deepEqual(requests.map(({ url, options }) => [url, options.method]), [
     ['/api/nutrition-logs/25', 'PUT'], ['/api/nutrition-logs/25', 'DELETE'],
   ])
   assert.ok(requests.every(({ options }, index) => options.credentials === 'include' &&

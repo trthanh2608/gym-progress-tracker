@@ -47,7 +47,7 @@ async function dashboardScenario(mode) {
   window.confirm = () => true
   window.fetch = async (url, options) => {
     check(options.credentials === 'include', 'Session cookies missing from request')
-    const path = new URL(url).pathname
+    const path = new URL(url, window.location.href).pathname
     const method = options.method ?? 'GET'
     if (method === 'GET') {
       const times = reads[path] = (reads[path] ?? 0) + 1

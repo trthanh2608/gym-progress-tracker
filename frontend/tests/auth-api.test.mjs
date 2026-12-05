@@ -6,7 +6,7 @@ import {
   login, logout, register, startTrackerSession, updateExerciseSet,
 } from '../src/services/api.js'
 
-const base = 'http://localhost:8080/api'
+const base = '/api'
 const credentials = { username: '  gymstudent  ', password: ' Synthetic test only! ' }
 const publicUser = { id: 42, username: 'gymstudent', email: 'student@example.com' }
 const json = (body, status = 200) => new Response(JSON.stringify(body), {

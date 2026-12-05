@@ -10,7 +10,7 @@ test('workout count data uses the owner-scoped workout collection and never requ
   assert.deepEqual(await getWorkoutLogs({ signal: session.signal }), workouts)
   assert.equal(fetch.mock.callCount(), 1)
   const [url, options] = fetch.mock.calls[0].arguments
-  assert.equal(new URL(url).pathname, '/api/workout-logs')
+  assert.equal(url, '/api/workout-logs')
   assert.equal(options.credentials, 'include')
   assert.equal(options.signal, session.signal)
   assert.equal(options.cache, 'no-store')

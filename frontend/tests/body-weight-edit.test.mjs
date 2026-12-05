@@ -55,7 +55,7 @@ test('body weight PUT and DELETE use record URLs, session cookies, and a fresh C
   })
   assert.equal(await deleteBodyWeightLog(25), undefined)
   assert.equal(csrfCalls, 2)
-  assert.deepEqual(writes.map(({ url, options }) => [new URL(url).pathname, options.method]), [
+  assert.deepEqual(writes.map(({ url, options }) => [url, options.method]), [
     ['/api/body-weight-logs/25', 'PUT'], ['/api/body-weight-logs/25', 'DELETE'],
   ])
   assert.ok(writes.every(({ options }, index) => options.credentials === 'include' &&

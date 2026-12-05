@@ -1,0 +1,30 @@
+server:
+  address: 127.0.0.1
+  port: 0
+
+spring:
+  datasource:
+    # DemoDatabaseConfig builds the only permitted JDBC URL after validating the target.
+    url: jdbc:invalid:demo
+    username: ""
+    password: ""
+  jpa:
+    generate-ddl: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    defer-datasource-initialization: false
+  sql:
+    init:
+      mode: never
+  flyway:
+    enabled: false
+    baseline-on-migrate: false
+    clean-disabled: true
+
+logging:
+  level:
+    com.gymtracker: INFO
+    org.hibernate.SQL: OFF
+    org.hibernate.orm.jdbc.bind: OFF
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: OFF
