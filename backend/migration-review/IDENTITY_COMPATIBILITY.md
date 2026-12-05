@@ -58,6 +58,8 @@ Chạy lại bằng launcher cô lập đã mô tả trong [hướng dẫn diễ
 
 ## Hợp đồng và điểm tiếp tục cho 2.7.3C
 
+[Diễn tập ứng dụng 2.7.3C.2](STRATEGY_B_APPLICATION.md) dùng khóa sinh và writer JPA thật. Phần này ghi lại quyết định và điều kiện đã đặt ra ở 2.7.3C.1.
+
 **Hiện tại:** định danh đăng nhập là giá trị nhập đã `strip()` và so sánh dưới biểu thức `UPPER()` của MySQL; email giữ bước viết thường khi đăng ký và dùng `UPPER()` của MySQL để phát hiện trùng. Cách MySQL đánh đồng chữ có dấu, kiểu chữ hoặc dạng Unicode phụ thuộc phiên bản và collation được xác minh. Cột lưu giá trị gốc giữ nguyên, kể cả biểu diễn Unicode. Tài khoản đã có vẫn phải đăng nhập bằng những cách viết trước đây trả đúng ID.
 
 **Đề xuất:** dùng B trên cấu hình đã xác minh. Chỉ mục bắt buộc ngăn đúng những cặp mà truy vấn `IgnoreCase` coi là một. Không thêm thay đổi có chủ đích cho alias hợp lệ. Việc từ chối tạo tài khoản mơ hồ là thay đổi mong muốn. Các cột gốc và cột sinh trong bản nháp vẫn có thể `NULL`. Kiểm tra trước các bản ghi thiếu, rỗng, đăng nhập không được hoặc trùng, rồi giải quyết thủ công. Unique index của MySQL cho phép nhiều `NULL`, và giá trị đó vốn không định danh được tài khoản đăng nhập.
@@ -65,7 +67,7 @@ Chạy lại bằng launcher cô lập đã mô tả trong [hướng dẫn diễ
 | Bản nháp | Vai trò |
 | --- | --- |
 | [A · chỉ mục cột gốc](identity-alternatives/A__direct_display_uniqueness.sql.draft) | Đối chứng, loại khỏi hướng triển khai vì vẫn tạo được tài khoản mơ hồ. |
-| [B · chỉ mục theo biểu thức đăng nhập](identity-alternatives/B__generated_legacy_uniqueness.sql.draft) | Ứng viên thay thế V2/V3 cho đường migration chưa phát hành. Giữ V1 làm điểm xuất phát đã duyệt. Cột sinh tường minh `utf8mb4_0900_ai_ci` chỉ dùng khi metadata nguồn, kết nối và thử nghiệm trên bản sao xác nhận tương thích. |
+| [B · chỉ mục theo biểu thức đăng nhập](strategy-b/V2__enforce_legacy_account_uniqueness.sql) | Ứng viên thay thế V2/V3 cho đường migration chưa phát hành, được đưa vào đường diễn tập có phiên bản trong 2.7.3C.2. Giữ V1 làm điểm xuất phát đã duyệt. Cột sinh tường minh `utf8mb4_0900_ai_ci` chỉ dùng khi metadata nguồn, kết nối và thử nghiệm trên bản sao xác nhận tương thích. |
 | [V2 cũ](drafts/V2__add_account_keys.sql.draft) và [V3 cũ](drafts/V3__require_unique_account_keys.sql.draft) | Giữ làm bằng chứng diễn tập trước. Không ghi đè migration đã áp dụng ở bất kỳ môi trường nào. Nếu phát hiện lịch sử đã chứa V2/V3 cũ, thiết kế migration tiến với phiên bản mới cho trạng thái đó. |
 
 1. Có thể tiếp tục **2.7.3C trong môi trường cô lập** với B. Trên bản sao được phép, xác nhận metadata cột/kết nối và baseline. Chạy preflight chỉ đọc với nhóm `UPPER(username)` và `UPPER(email)` theo đúng collation. Đối chiếu alias bằng ID, kể cả alias chưa tồn tại như một hàng riêng. Kiểm tra cả giá trị trống, `NULL`, khoảng trắng lưu sẵn và liên kết lịch sử. Không tự xóa, gộp hoặc đổi tên tài khoản. [Preflight hiện có](preflight_legacy.sql)

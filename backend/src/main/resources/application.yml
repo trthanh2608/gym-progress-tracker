@@ -13,6 +13,9 @@ spring:
   application:
     name: gym-tracker-backend
 
+  flyway:
+    enabled: false
+
   datasource:
     url: jdbc:mysql://localhost:3306/gym_tracker?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     username: root

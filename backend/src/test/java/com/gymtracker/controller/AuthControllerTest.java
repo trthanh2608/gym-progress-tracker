@@ -62,7 +62,7 @@ class AuthControllerTest {
 
     @BeforeEach
     void setUp() {
-        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> {
             savedUser = invocation.getArgument(0);
             savedUser.setId(42L);
             return savedUser;
@@ -182,6 +182,6 @@ class AuthControllerTest {
         assertTrue(response.path("message").isTextual());
         assertTrue(response.findValues("password").isEmpty(), "Errors must omit password fields");
         assertTrue(response.findValues("passwordHash").isEmpty(), "Errors must omit hash fields");
-        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
     }
 }

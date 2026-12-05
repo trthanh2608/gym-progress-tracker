@@ -5,6 +5,7 @@ import com.gymtracker.dto.RegistrationRequest;
 import com.gymtracker.dto.RegistrationResponse;
 import com.gymtracker.exception.BadRequestException;
 import com.gymtracker.exception.ConflictException;
+import com.gymtracker.exception.RegistrationUnavailableException;
 import com.gymtracker.model.User;
 import com.gymtracker.repository.UserRepository;
 import jakarta.validation.Validation;
@@ -20,8 +21,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.TransactionSystemException;
 
+import java.sql.SQLException;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,7 +71,7 @@ class RegistrationServiceTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("validPasswords")
     void register_validRequest_savesOnlyVerifiableHash(String description, String password) {
-        when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> {
             User user = invocation.getArgument(0);
             assertNull(user.getId(), "Registration must create a new user");
             user.setId(42L);
@@ -78,7 +82,7 @@ class RegistrationServiceTest {
                 new RegistrationRequest(" student ", " STUDENT@EXAMPLE.COM ", password));
 
         ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).save(userCaptor.capture());
+        verify(userRepository).saveAndFlush(userCaptor.capture());
         User savedUser = userCaptor.getValue();
         assertFalse(password.equals(savedUser.getPassword()), "Raw passwords must never be saved");
         assertTrue(passwordEncoder.matches(password, savedUser.getPassword()),
@@ -101,6 +105,46 @@ class RegistrationServiceTest {
                 Arguments.of("72-byte boundary ending in an emoji", "a".repeat(68) + "\ud83d\ude00"),
                 Arguments.of("password whitespace remains significant", "  Example8!  ")
         );
+    }
+
+    @ParameterizedTest
+    @MethodSource("accountIndexErrors")
+    void register_mapsOnlyRecognizedAccountIndexesAfterTheWriteTransaction(String index, String expected) {
+        var sql = new SQLException("Duplicate entry 'synthetic account value' for key '" + index + "'", "23000", 1062);
+        when(userRepository.saveAndFlush(any(User.class))).thenThrow(new TransactionSystemException("commit failed", sql));
+
+        var response = assertThrows(ConflictException.class, () -> registrationService.register(
+                new RegistrationRequest("student", "student@example.com", "Example8!")));
+
+        assertEquals(expected, response.getMessage());
+        assertNull(response.getCause());
+    }
+
+    static Stream<Arguments> accountIndexErrors() {
+        return Stream.of(Arguments.of("users.uq_users_username_identity", "Username is already in use"),
+                Arguments.of("users.uq_users_email_identity", "Email is already in use"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unrelatedDatabaseErrors")
+    void register_sanitizesUnrelatedDatabaseErrorsWithoutClassifyingThemAsDuplicates(SQLException sql) {
+        when(userRepository.saveAndFlush(any(User.class))).thenThrow(new DataIntegrityViolationException("write failed", sql));
+
+        var response = assertThrows(RegistrationUnavailableException.class, () -> registrationService.register(
+                new RegistrationRequest("student", "student@example.com", "Example8!")));
+
+        assertEquals("Registration is temporarily unavailable", response.getMessage());
+        assertNull(response.getCause());
+    }
+
+    static Stream<SQLException> unrelatedDatabaseErrors() {
+        String recognizedMessage = "Duplicate entry 'synthetic' for key 'users.uq_users_username_identity'";
+        return Stream.of(
+                new SQLException(recognizedMessage, "23000", 1048),
+                new SQLException(recognizedMessage, "23505", 1062),
+                new SQLException("Duplicate entry 'text for key 'users.uq_users_username_identity'' "
+                        + "for key 'users.uq_users_external_fixture'", "23000", 1062),
+                new SQLException("Duplicate entry 'synthetic' for key 'other.uq_users_username_identity'", "23000", 1062));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -154,7 +198,7 @@ class RegistrationServiceTest {
                 new RegistrationRequest(" Student ", "student@example.com", "Example8!")));
 
         assertEquals("Username is already in use", exception.getMessage());
-        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
         verifyNoInteractions(passwordEncoder);
     }
 
@@ -166,7 +210,7 @@ class RegistrationServiceTest {
                 new RegistrationRequest("student", "STUDENT@EXAMPLE.COM", "Example8!")));
 
         assertEquals("Email is already in use", exception.getMessage());
-        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
         verifyNoInteractions(passwordEncoder);
     }
 
@@ -180,6 +224,6 @@ class RegistrationServiceTest {
         assertThrows(IllegalStateException.class, () -> service.register(
                 new RegistrationRequest("student", "student@example.com", "Example8!")));
 
-        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
     }
 }

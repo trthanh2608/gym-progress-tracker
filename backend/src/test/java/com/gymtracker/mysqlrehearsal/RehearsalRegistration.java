@@ -10,8 +10,9 @@ import com.gymtracker.repository.UserRepository;
 import com.gymtracker.security.LoginAuthenticationProvider;
 import com.gymtracker.service.RegistrationService;
 import jakarta.validation.Validator;
+import org.springframework.boot.test.context.TestComponent;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataAccessException;
@@ -78,7 +79,7 @@ final class RehearsalRegistration implements AutoCloseable {
         when(repo.existsByEmailIgnoreCase(anyString())).thenAnswer(call ->
                 exists("email_key", emailKey(call.getArgument(0))));
         when(repo.findByUsernameIgnoreCase(anyString())).thenAnswer(call -> find(call.getArgument(0)));
-        when(repo.save(any(User.class))).thenAnswer(call -> insert(call.getArgument(0)));
+        when(repo.saveAndFlush(any(User.class))).thenAnswer(call -> insert(call.getArgument(0)));
         context.setServletContext(new MockServletContext());
         context.addBeanFactoryPostProcessor(factory -> factory.registerSingleton("rehearsalUserRepository", repo));
         context.register(WebConfiguration.class);
@@ -201,7 +202,7 @@ final class RehearsalRegistration implements AutoCloseable {
         context.close();
     }
 
-    @Configuration(proxyBeanMethods = false)
+    @TestConfiguration(proxyBeanMethods = false)
     @EnableWebMvc
     @EnableWebSecurity
     @Import({AuthController.class, RegistrationService.class, LoginAuthenticationProvider.class, PasswordConfig.class,
@@ -218,6 +219,7 @@ final class RehearsalRegistration implements AutoCloseable {
     private static final class StorageFailure extends RuntimeException { }
 
     @RestControllerAdvice
+    @TestComponent
     static class StorageAdvice {
         @ExceptionHandler(StorageFailure.class)
         @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)

@@ -332,7 +332,7 @@ class MysqlFlywayRehearsal {
                 .content(JSON.writeValueAsBytes(Map.of("username", username, "password", PASSWORD))));
     }
 
-    private static Flyway flyway(DataSource source, Path location, String target) {
+    static Flyway flyway(DataSource source, Path location, String target) {
         return Flyway.configure().dataSource(source).locations("filesystem:" + location.toString().replace('\\', '/'))
                 .baselineOnMigrate(false).baselineVersion("1").cleanDisabled(true).createSchemas(false)
                 .target(target).load();
@@ -348,12 +348,12 @@ class MysqlFlywayRehearsal {
         return copy;
     }
 
-    private static List<Map<String, Object>> history(JdbcTemplate jdbc) {
+    static List<Map<String, Object>> history(JdbcTemplate jdbc) {
         return jdbc.queryForList("SELECT installed_rank, version, description, type, script, checksum, success "
                 + "FROM flyway_schema_history ORDER BY installed_rank");
     }
 
-    private static void assertFailedHistory(JdbcTemplate jdbc, String version) {
+    static void assertFailedHistory(JdbcTemplate jdbc, String version) {
         var rows = history(jdbc);
         assertThat(rows.subList(0, rows.size() - 1)).allSatisfy(row -> assertThat(row.get("success")).isEqualTo(true));
         assertThat(rows.get(rows.size() - 1)).containsEntry("version", version).containsEntry("success", false);
@@ -370,7 +370,7 @@ class MysqlFlywayRehearsal {
                 + "AND table_name='users' AND column_name='rehearsal_marker'", Integer.class);
     }
 
-    private static Map<String, List<Map<String, Object>>> structure(JdbcTemplate jdbc) {
+    static Map<String, List<Map<String, Object>>> structure(JdbcTemplate jdbc) {
         return Map.of("tables", jdbc.queryForList("SELECT table_name, engine, row_format, table_collation FROM information_schema.tables "
                         + "WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history' ORDER BY table_name"),
                 "columns", jdbc.queryForList("SELECT table_name, column_name, column_type, is_nullable, column_default, extra, collation_name "
@@ -450,7 +450,7 @@ class MysqlFlywayRehearsal {
         return metrics;
     }
 
-    private static Map<String, List<Map<String, Object>>> snapshot(JdbcTemplate jdbc, boolean keys) {
+    static Map<String, List<Map<String, Object>>> snapshot(JdbcTemplate jdbc, boolean keys) {
         var backup = new HashMap<String, List<Map<String, Object>>>();
         for (String table : TABLES) {
             String columns = table.equals("users") ? "id, username, email, password" + (keys ? ", username_key, email_key" : "") : "*";
@@ -459,7 +459,7 @@ class MysqlFlywayRehearsal {
         return backup;
     }
 
-    private static void restore(JdbcTemplate jdbc, Map<String, List<Map<String, Object>>> backup) {
+    static void restore(JdbcTemplate jdbc, Map<String, List<Map<String, Object>>> backup) {
         for (String table : TABLES) {
             for (Map<String, Object> row : backup.get(table)) {
                 var columns = new ArrayList<>(row.keySet());

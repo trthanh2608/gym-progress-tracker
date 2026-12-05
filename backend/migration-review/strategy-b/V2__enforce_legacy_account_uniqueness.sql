@@ -1,5 +1,5 @@
--- Review only. This draft matches utf8mb4_0900_ai_ci source columns and connection.
--- Audit UPPER(username) and UPPER(email) groups before this ALTER. Preserve the source values.
+-- Strategy B rehearsal. Explicit migration location, outside application resources.
+-- Requires verified utf8mb4_0900_ai_ci source columns and connection, plus a clean UPPER() preflight.
 ALTER TABLE users
     ADD COLUMN username_identity VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci
         GENERATED ALWAYS AS (UPPER(username)) VIRTUAL,

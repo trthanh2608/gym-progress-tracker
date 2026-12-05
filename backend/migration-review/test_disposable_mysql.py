@@ -268,6 +268,8 @@ def flyway_rehearsal(db, original, server_uuid, directory, offline):
         "fresh", "reference", "legacy", "duplicates", "missing", "partial", "restored", "accounts",
         "identity_current", "identity_direct", "identity_generated", "identity_direct_user", "identity_direct_email",
         "identity_generated_user", "identity_generated_email",
+        "strategy_b_fresh", "strategy_b_legacy", "strategy_b_reference", "strategy_b_dirty", "strategy_b_drift",
+        "strategy_b_partial", "strategy_b_restore",
     )
     for fixture in fixtures:
         schema = f"gym_rehearsal_{token}_{fixture}"

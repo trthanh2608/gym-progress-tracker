@@ -15,7 +15,8 @@ import java.util.UUID;
 final class VerifiedMysql {
     private static final Set<String> FIXTURES = Set.of("fresh", "reference", "legacy", "duplicates", "missing", "partial", "restored", "accounts",
             "identity_current", "identity_direct", "identity_generated", "identity_direct_user", "identity_direct_email",
-            "identity_generated_user", "identity_generated_email");
+            "identity_generated_user", "identity_generated_email", "strategy_b_fresh", "strategy_b_legacy",
+            "strategy_b_reference", "strategy_b_dirty", "strategy_b_drift", "strategy_b_partial", "strategy_b_restore");
     final Path directory;
     private final Path datadir;
     private final String uuid;

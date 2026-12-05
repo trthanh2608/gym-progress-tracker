@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -46,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class IdentityCompatibilityRehearsal {
     private static final String COLLATION = "utf8mb4_0900_ai_ci";
-    private static final String PASSWORD = "Synthetic legacy credentials!";
+    static final String PASSWORD = "Synthetic legacy credentials!";
     private static final String HASH = new BCryptPasswordEncoder().encode(PASSWORD);
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String INSERT = "INSERT INTO users (username, email, password) VALUES (?, ?, ?)";
@@ -70,7 +71,7 @@ class IdentityCompatibilityRehearsal {
         var jdbc = new JdbcTemplate(source);
         assertFixtureCollations(jdbc);
         try (var auth = new LegacyJpaAuth(source)) {
-            assertLegacyLogins(auth);
+            assertLegacyLogins(auth.mvc);
             assertThat(auth.users().findByUsernameIgnoreCase("Alice ")).isEmpty();
             assertThat(auth.users().findByUsernameIgnoreCase(" Alice")).isEmpty();
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE username = ?", Integer.class, "\u0131a")).isZero();
@@ -103,14 +104,14 @@ class IdentityCompatibilityRehearsal {
         assertFixtureCollations(jdbc);
         var before = snapshot(jdbc);
         try (var auth = new LegacyJpaAuth(source)) {
-            assertLegacyLogins(auth);
+            assertLegacyLogins(auth.mvc);
         }
 
         jdbc.execute(strategy.ddl());
         assertThat(uniqueIndexNames(jdbc)).containsExactlyInAnyOrder(strategy.index("username"), strategy.index("email"));
         assertThat(snapshot(jdbc)).isEqualTo(before);
         try (var auth = new LegacyJpaAuth(source)) {
-            assertLegacyLogins(auth);
+            assertLegacyLogins(auth.mvc);
             assertThat(auth.users().existsByEmailIgnoreCase("CAFE@example.test")).isTrue();
             assertThat(auth.users().existsByEmailIgnoreCase("cafe\u0301@example.test")).isTrue();
         }
@@ -180,7 +181,11 @@ class IdentityCompatibilityRehearsal {
     private static DataSource fixture(String name) {
         var source = server.dataSource(name);
         new ResourceDatabasePopulator(new ClassPathResource("mysql-rehearsal/legacy.sql")).execute(source);
-        var jdbc = new JdbcTemplate(source);
+        seedLegacyAccounts(new JdbcTemplate(source));
+        return source;
+    }
+
+    static void seedLegacyAccounts(JdbcTemplate jdbc) {
         jdbc.update("INSERT INTO exercises (id, name) VALUES (7, 'Row')");
         for (LegacyAccount account : ACCOUNTS) {
             int id = account.id();
@@ -192,10 +197,9 @@ class IdentityCompatibilityRehearsal {
                     + "VALUES (?, ?, '2026-01-02', 2200, 130, 250, 65)", id, id);
             jdbc.update("INSERT INTO body_weight_logs (id, user_id, log_date, weight) VALUES (?, ?, '2026-01-02', 60.25)", id, id);
         }
-        return source;
     }
 
-    private static void assertFixtureCollations(JdbcTemplate jdbc) {
+    static void assertFixtureCollations(JdbcTemplate jdbc) {
         for (String column : List.of("username", "email")) {
             assertThat(jdbc.queryForMap("SELECT character_set_name, collation_name FROM information_schema.columns "
                     + "WHERE table_schema=DATABASE() AND table_name='users' AND column_name=?", column))
@@ -208,19 +212,23 @@ class IdentityCompatibilityRehearsal {
                 String.class, COLLATION)).isEqualTo("NO PAD");
     }
 
-    private static void assertLegacyLogins(LegacyJpaAuth auth) throws Exception {
+    static void assertLegacyLogins(MockMvc mvc) throws Exception {
         for (LegacyAccount account : ACCOUNTS) {
             for (String alias : account.aliases()) {
-                login(auth, alias).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(account.id()))
+                login(mvc, alias).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(account.id()))
                         .andExpect(jsonPath("$.username").value(account.username())).andExpect(jsonPath("$.password").doesNotExist());
             }
         }
-        login(auth, "Alice\u00a0").andExpect(status().isUnauthorized())
+        login(mvc, "Alice\u00a0").andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("Invalid username or password"));
     }
 
     private static ResultActions login(LegacyJpaAuth auth, String username) throws Exception {
-        return auth.mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        return login(auth.mvc, username);
+    }
+
+    private static ResultActions login(MockMvc mvc, String username) throws Exception {
+        return mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content(JSON.writeValueAsBytes(Map.of("username", username, "password", PASSWORD))));
     }
 
@@ -302,8 +310,8 @@ class IdentityCompatibilityRehearsal {
     private record NewAccount(String username, String email) { }
 
     private enum Strategy {
-        DIRECT("A__direct_display_uniqueness.sql.draft", "direct"),
-        GENERATED("B__generated_legacy_uniqueness.sql.draft", "identity");
+        DIRECT("identity-alternatives/A__direct_display_uniqueness.sql.draft", "direct"),
+        GENERATED("strategy-b/V2__enforce_legacy_account_uniqueness.sql", "identity");
 
         private final String filename;
         private final String suffix;
@@ -314,7 +322,7 @@ class IdentityCompatibilityRehearsal {
         }
 
         String ddl() throws IOException {
-            return Files.readString(Path.of("migration-review", "identity-alternatives", filename));
+            return Files.readString(Path.of("migration-review", filename));
         }
 
         String index(String field) {

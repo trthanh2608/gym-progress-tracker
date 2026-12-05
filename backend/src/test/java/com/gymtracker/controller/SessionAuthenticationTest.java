@@ -81,7 +81,7 @@ class SessionAuthenticationTest {
         mvc.perform(get("/api/auth/me").session(browser.session()))
                 .andExpect(status().isOk()).andExpect(content().json(body.toString()));
         verify(users).findByUsernameIgnoreCase("GYMSTUDENT");
-        verify(users, never()).save(any());
+        verify(users, never()).saveAndFlush(any());
         assertFalse(output.getAll().contains(PASSWORD));
         assertFalse(output.getAll().contains(user.getPassword()));
     }
@@ -103,7 +103,7 @@ class SessionAuthenticationTest {
         user.setPassword(PASSWORD);
         login(csrf(null), LOGIN, 401);
         assertEquals(PASSWORD, user.getPassword());
-        verify(users, never()).save(any());
+        verify(users, never()).saveAndFlush(any());
     }
 
     @ParameterizedTest
@@ -207,7 +207,7 @@ class SessionAuthenticationTest {
 
     @Test
     void newlyRegisteredBcryptAccountCanLogin() throws Exception {
-        when(users.save(any(User.class))).thenAnswer(invocation -> {
+        when(users.saveAndFlush(any(User.class))).thenAnswer(invocation -> {
             User saved = invocation.getArgument(0);
             saved.setId(99L);
             when(users.findByUsernameIgnoreCase("GYMSTUDENT")).thenReturn(Optional.of(saved));

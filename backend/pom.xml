@@ -21,6 +21,7 @@
 		<!-- Align every Security module with the existing patched BCrypt dependency. -->
 		<spring-security.version>6.5.11</spring-security.version>
 		<isolated.mysql.test.exclude>**/mysqlrehearsal/**</isolated.mysql.test.exclude>
+		<isolated.test.classes>${project.build.directory}/test-classes</isolated.test.classes>
 	</properties>
 
 	<dependencies>
@@ -69,6 +70,7 @@
 	</dependencies>
 
 	<build>
+		<testOutputDirectory>${isolated.test.classes}</testOutputDirectory>
 		<plugins>
 			<plugin>
 				<artifactId>maven-compiler-plugin</artifactId>
@@ -90,6 +92,7 @@
 			<id>mysql-rehearsal</id>
 			<properties>
 				<isolated.mysql.test.exclude>**/excluded-from-rehearsal/**</isolated.mysql.test.exclude>
+				<isolated.test.classes>${project.build.directory}/mysql-rehearsal-classes</isolated.test.classes>
 			</properties>
 			<dependencies>
 				<dependency>
@@ -109,8 +112,8 @@
 						<artifactId>maven-failsafe-plugin</artifactId>
 						<configuration>
 							<includes>
-								<include>**/MysqlFlywayRehearsal.java</include>
 								<include>**/IdentityCompatibilityRehearsal.java</include>
+								<include>**/GeneratedIdentityApplicationRehearsal.java</include>
 							</includes>
 							<systemPropertyVariables>
 								<spring.flyway.enabled>false</spring.flyway.enabled>

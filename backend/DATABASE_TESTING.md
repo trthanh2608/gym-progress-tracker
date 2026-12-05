@@ -54,3 +54,5 @@ Docker was unavailable in the environment used for this task. This profile uses 
 The [Task 2.7.3A migration review](migration-review/README.md) includes the MySQL SQL drafts and the separate disposable Windows MySQL rehearsal.
 
 The [Task 2.7.3B Flyway rehearsal](migration-review/FLYWAY_REHEARSAL.md) adds opt-in migration history, failure recovery, and HTTP registration concurrency checks on a separate disposable MySQL process.
+
+The current [Strategy B application rehearsal](migration-review/STRATEGY_B_APPLICATION.md) uses the real Boot application, JPA repositories and generated unique columns on disposable MySQL. The launcher stages only V1 and the Strategy B V2 for this path. The binary-key V2/V3 and their suite are retained as historical evidence.
