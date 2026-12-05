@@ -274,6 +274,38 @@ export async function getNutritionLogs({ signal } = {}) {
   return request.json(response)
 }
 
+function checkNutritionMutation(response, action) {
+  if (response.ok) return
+  if (response.status === 400) {
+    throw new Error('Check the nutrition date and values, then try again.')
+  }
+  if (response.status === 403) {
+    throw new Error('Could not verify this request. Please try again.')
+  }
+  if (response.status === 404) {
+    throw new Error('This nutrition entry is no longer available.')
+  }
+  throw new Error(`Could not ${action} this nutrition entry. Please try again.`)
+}
+
+export async function updateNutritionLog(id, { logDate, calories, protein, carbs, fat }, { signal } = {}) {
+  const request = privateRequest(signal)
+  const response = await request.fetch(`/nutrition-logs/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ logDate, calories, protein, carbs, fat }),
+  })
+  checkNutritionMutation(response, 'save')
+  return request.json(response)
+}
+
+export async function deleteNutritionLog(id, { signal } = {}) {
+  const response = await privateRequest(signal).fetch(`/nutrition-logs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+  checkNutritionMutation(response, 'delete')
+}
+
 // Fetch progress points for a specific exercise
 export async function getExerciseProgress(exerciseId, { signal } = {}) {
   const request = privateRequest(signal)

@@ -1,10 +1,35 @@
+import { useRef, useState } from 'react'
 import { nutritionLabels } from '../utils/logMeasurements'
+import NutritionEntryDialog from './NutritionEntryDialog'
+import './NutritionHistory.css'
 
-function NutritionHistory({ collection: { records: logs, loading, error } }) {
+function NutritionHistory({ collection: { records: logs, loading, error, refresh } }) {
+  const headingRef = useRef(null)
+  const [action, setAction] = useState(null)
+  const [notice, setNotice] = useState('')
+
+  function openDialog(mode, entry, opener) {
+    setNotice('')
+    setAction({ mode, entry, opener })
+  }
+
+  function dismissDialog() {
+    if (action.opener.isConnected) action.opener.focus()
+    setAction(null)
+  }
+
+  function finishMutation() {
+    setNotice(action.mode === 'delete' ? 'Nutrition entry deleted.' : 'Nutrition entry updated.')
+    setAction(null)
+    headingRef.current?.focus()
+    refresh()
+  }
+
   return (
     <section className="nutrition-history-section">
-      <h2>Nutrition History</h2>
+      <h2 ref={headingRef} tabIndex={-1}>Nutrition History</h2>
 
+      {notice && <p className="success-message" role="status">{notice}</p>}
       {loading && <p className="status-message">Loading nutrition history...</p>}
       {error && <p className="error-message">Error: {error}</p>}
 
@@ -13,28 +38,38 @@ function NutritionHistory({ collection: { records: logs, loading, error } }) {
           <p className="status-message">No nutrition records logged yet.</p>
         ) : (
           <ul className="nutrition-history-list">
-            {logs.map((item, index) => (
-              <li key={item.id || `nutrition-${index}`} className="nutrition-history-item">
-                <span className="nutrition-item-date">{item.logDate ?? 'Date unavailable'}</span>
-                <div className="nutrition-values">
-                  {nutritionLabels(item).map(label => <span key={label}>{label}</span>)}
-                </div>
-              </li>
-            ))}
+            {logs.map((item, index) => {
+              const entryLabel = item.logDate ? 'nutrition entry for ' + item.logDate : 'undated nutrition entry'
+              return (
+                <li key={item.id || `nutrition-${index}`} className="nutrition-history-item">
+                  <span className="nutrition-item-date">{item.logDate ?? 'Date unavailable'}</span>
+                  <div className="nutrition-values">
+                    {nutritionLabels(item).map(label => <span key={label}>{label}</span>)}
+                  </div>
+                  {item.id != null && (
+                    <div className="nutrition-entry-actions">
+                      <button type="button" className="nutrition-action" aria-label={'Edit ' + entryLabel}
+                        onClick={event => openDialog('edit', item, event.currentTarget)}>
+                        Edit
+                      </button>
+                      <button type="button" className="nutrition-action nutrition-action--danger"
+                        aria-label={'Delete ' + entryLabel}
+                        onClick={event => openDialog('delete', item, event.currentTarget)}>
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         )
       )}
 
-      <style>{`
-        .nutrition-history-section { margin-top: 48px; text-align: left; }
-        .nutrition-history-section h2 { font-size: 22px; font-weight: 600; margin: 0 0 16px; color: var(--text-h); }
-        .nutrition-history-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-        .nutrition-history-item { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow); transition: border-color 0.2s ease, transform 0.2s ease; }
-        .nutrition-history-item:hover { border-color: var(--accent); transform: translateY(-2px); }
-        .nutrition-item-date { font-size: 14px; font-weight: 500; color: var(--text); }
-        .nutrition-values { display: flex; flex-wrap: wrap; gap: 4px; font-size: 13px; color: var(--text-h); }
-        .nutrition-values span { background: var(--accent-bg, rgba(59,130,246,0.1)); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; }
-      `}</style>
+      {action && (
+        <NutritionEntryDialog entry={action.entry} mode={action.mode} onDismiss={dismissDialog}
+          onSuccess={finishMutation} />
+      )}
     </section>
   )
 }

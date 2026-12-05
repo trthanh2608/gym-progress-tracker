@@ -1,0 +1,170 @@
+.nutrition-history-section {
+  margin-top: 48px;
+  text-align: left;
+}
+
+.nutrition-history-section h2 {
+  margin: 0 0 16px;
+  color: var(--text-h);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.nutrition-history-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nutrition-history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.nutrition-item-date {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.nutrition-values,
+.nutrition-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nutrition-values span {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--accent-bg);
+  color: var(--text-h);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.nutrition-history-item .nutrition-entry-actions {
+  margin-top: auto;
+}
+
+.nutrition-action {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.nutrition-action--save {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.nutrition-action--danger {
+  border-color: #ef4444;
+}
+
+.nutrition-entry-dialog form .nutrition-action--danger {
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.nutrition-action:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.nutrition-entry-dialog {
+  box-sizing: border-box;
+  width: min(32rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text-h);
+  box-shadow: var(--shadow);
+}
+
+.nutrition-entry-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.nutrition-dialog-description {
+  margin-bottom: 16px;
+  color: var(--text);
+}
+
+.nutrition-entry-dialog form {
+  display: grid;
+  gap: 16px;
+}
+
+.nutrition-edit-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.nutrition-edit-field {
+  min-width: 0;
+}
+
+.nutrition-edit-field:first-of-type {
+  grid-column: 1 / -1;
+}
+
+.nutrition-edit-field label,
+.nutrition-field-error {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.875rem;
+}
+
+.nutrition-edit-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: var(--text-h);
+  font: inherit;
+}
+
+.nutrition-edit-field [aria-invalid='true'] {
+  border-color: #ef4444;
+}
+
+.nutrition-field-error {
+  margin: 4px 0 0;
+  color: var(--text-h);
+}
+
+.nutrition-action:focus-visible,
+.nutrition-edit-field input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.nutrition-entry-dialog .nutrition-entry-actions {
+  justify-content: flex-end;
+}
