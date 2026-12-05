@@ -1,8 +1,9 @@
-"""Exercise the SQL drafts on a new MySQL process over Windows shared memory."""
+"""Rehearse the SQL drafts or the opt-in Flyway suite on disposable MySQL for Windows."""
 
 import argparse
 import os
 import re
+import socket
 import subprocess
 import tempfile
 import threading
@@ -30,6 +31,7 @@ class Sandbox:
     def __init__(self, mysql_bin, directory):
         self.data = directory / "data"
         self.endpoint = "migration_it_" + uuid.uuid4().hex
+        self.root_password = None
         self.env = {key: value for key, value in os.environ.items() if not key.upper().startswith("MYSQL_")}
         self.env["MYSQL_TEST_LOGIN_FILE"] = str(directory / "no-client-login.cnf")
         self.server_options = [str(mysql_bin / "mysqld.exe"), "--no-defaults",
@@ -43,10 +45,14 @@ class Sandbox:
 
     def client(self, statement, schema=None):
         options = [*self.client_options]
+        env = self.env
+        if self.root_password is not None:
+            options.remove("--skip-password")
+            env = {**env, "MYSQL_PWD": self.root_password}
         if schema:
             options.append(f"--database={schema}")
         return subprocess.run(options, input=statement, encoding="utf-8", capture_output=True,
-                              timeout=15, env=self.env, creationflags=subprocess.CREATE_NO_WINDOW)
+                              timeout=15, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
 
     def sql(self, schema, statement, expected_error=None, key_name=None):
         result = self.client(statement, schema)
@@ -65,24 +71,42 @@ class Sandbox:
     def start(self):
         subprocess.run([*self.server_options, "--initialize-insecure"], check=True,
                        capture_output=True, timeout=40, env=self.env, creationflags=subprocess.CREATE_NO_WINDOW)
-        return subprocess.Popen([*self.server_options, "--skip-networking", "--mysqlx=OFF", "--skip-log-bin",
+        return self.launch()
+
+    def launch(self, port=None):
+        network = ["--skip-networking"] if port is None else ["--bind-address=127.0.0.1", f"--port={port}"]
+        return subprocess.Popen([*self.server_options, *network, "--skip-name-resolve", "--mysqlx=OFF", "--skip-log-bin",
                                  "--shared-memory=ON", f"--shared-memory-base-name={self.endpoint}"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self.env,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
 
-    def check_identity(self, process):
+    def check_identity(self, process, port=None):
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline and process.poll() is None:
-            result = self.client("SELECT @@skip_networking, @@shared_memory_base_name, @@datadir, VERSION();")
+            result = self.client("SELECT @@skip_networking, @@shared_memory_base_name, @@datadir, VERSION(), "
+                                 "@@server_uuid, @@bind_address, @@port;")
             if result.returncode == 0:
-                skip_networking, endpoint, data, version = result.stdout.strip().split("\t")
-                require(skip_networking == "1" and endpoint == self.endpoint
+                skip_networking, endpoint, data, version, server_uuid, bind, actual_port = result.stdout.strip().split("\t")
+                private = skip_networking == "1" if port is None else (
+                    skip_networking == "0" and bind == "127.0.0.1" and actual_port == str(port))
+                require(private and endpoint == self.endpoint
                         and Path(data).resolve() == self.data.resolve(), "Connection is outside the disposable server")
                 require(version.startswith("8.0."), "This rehearsal targets MySQL 8.0")
-                print(f"Verified disposable MySQL {version}, TCP disabled")
-                return
+                print(f"Verified disposable MySQL {version}, {'TCP disabled' if port is None else 'loopback only'}", flush=True)
+                return server_uuid
             time.sleep(0.25)
         raise RuntimeError("The new MySQL process was unreachable over its private shared-memory name")
+
+    def stop(self, process, verified):
+        if process.poll() is None:
+            try:
+                if verified:
+                    self.client("SHUTDOWN;")
+                    process.wait(timeout=10)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=10)
 
 
 def error_code(result):
@@ -233,9 +257,50 @@ def failed_migration(db):
     print("PASS duplicate, missing owner and orphan preflight counts, failed V3 preserved rows and staged schema")
 
 
+def flyway_rehearsal(db, original, server_uuid, directory, offline):
+    token = uuid.uuid4().hex[:16]
+    local_user = "rehearsal_" + token
+    local_password = uuid.uuid4().hex
+    root_password = uuid.uuid4().hex
+    account = f"'{local_user}'@'127.0.0.1'"
+    db.sql(None, f"CREATE USER {account} IDENTIFIED BY '{local_password}';")
+    for fixture in ("fresh", "reference", "legacy", "duplicates", "missing", "partial", "restored", "accounts"):
+        schema = f"gym_rehearsal_{token}_{fixture}"
+        create_schema(db, schema)
+        grant_schema = schema.replace("_", "\\_")
+        db.sql(None, f"GRANT ALL PRIVILEGES ON `{grant_schema}`.* TO {account};")
+    db.sql(None, f"ALTER USER 'root'@'localhost' IDENTIFIED BY '{root_password}';")
+    db.root_password = root_password
+    db.stop(original, True)
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    require(port >= 1024 and port != 3306, "Reserved or default port refused")
+    server = db.launch(port)
+    verified = False
+    try:
+        require(db.check_identity(server, port) == server_uuid, "The loopback process has a different server UUID")
+        verified = True
+        env = {key: value for key, value in os.environ.items() if not key.upper().startswith(
+            ("GYM_REHEARSAL_", "SPRING_", "MYSQL_", "FLYWAY_")) and key.upper() != "MAVEN_ARGS"}
+        env.update(GYM_REHEARSAL_UUID=server_uuid, GYM_REHEARSAL_PORT=str(port),
+                   GYM_REHEARSAL_TOKEN=token, GYM_REHEARSAL_DIRECTORY=str(directory),
+                   GYM_REHEARSAL_PASSWORD=local_password)
+        command = ["mvn.cmd", "-B", "-ntp", "-Pmysql-rehearsal", f"-Dmaven.repo.local={REVIEW.parent / 'target' / 'maven-repository'}",
+                   "-Dtest=RegistrationServiceTest,AuthControllerTest", "verify"]
+        if offline:
+            command.insert(1, "-o")
+        subprocess.run(command, cwd=REVIEW.parent, env=env, check=True, timeout=240)
+    finally:
+        db.stop(server, verified)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mysql-bin", required=True, type=Path, help="directory of installed MySQL 8.0 binaries")
+    parser.add_argument("--flyway", action="store_true", help="run the isolated Maven/Flyway and HTTP rehearsal")
+    parser.add_argument("--offline", action="store_true", help="require cached Maven dependencies with --flyway")
     args = parser.parse_args()
     require(os.name == "nt", "This rehearsal uses Windows shared memory")
     mysql_bin = args.mysql_bin.resolve(strict=True)
@@ -251,21 +316,16 @@ def main():
         server = db.start()
         verified = False
         try:
-            db.check_identity(server)
+            server_uuid = db.check_identity(server)
             verified = True
-            fresh_schema(db)
-            populated_upgrade(db)
-            failed_migration(db)
+            if args.flyway:
+                flyway_rehearsal(db, server, server_uuid, directory, args.offline)
+            else:
+                fresh_schema(db)
+                populated_upgrade(db)
+                failed_migration(db)
         finally:
-            if server.poll() is None:
-                try:
-                    if verified:
-                        db.client("SHUTDOWN;")
-                        server.wait(timeout=10)
-                finally:
-                    if server.poll() is None:
-                        server.kill()
-                        server.wait(timeout=10)
+            db.stop(server, verified)
 
 
 if __name__ == "__main__":

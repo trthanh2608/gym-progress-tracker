@@ -52,3 +52,5 @@ Docker was unavailable in the environment used for this task. This profile uses 
 `DatabaseConstraintIT` uses the same isolation and exercises current registration behavior and test-only constraints. The [Task 2.7.2 audit and migration plan](DATABASE_CONSTRAINTS.md) explains the findings and the checks needed before a MySQL migration.
 
 The [Task 2.7.3A migration review](migration-review/README.md) includes the MySQL SQL drafts and the separate disposable Windows MySQL rehearsal.
+
+The [Task 2.7.3B Flyway rehearsal](migration-review/FLYWAY_REHEARSAL.md) adds opt-in migration history, failure recovery, and HTTP registration concurrency checks on a separate disposable MySQL process.
