@@ -25,7 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -74,10 +76,24 @@ public class WorkoutLogService {
     }
 
     public List<WorkoutResponse> getWorkoutHistory() {
-        return exerciseSetRepository.findByWorkoutLog_User_Id(currentUserId()).stream()
-                .map(set -> new WorkoutResponse(set.getWorkoutLog(), set))
-                .sorted(Comparator.comparing(WorkoutResponse::getWorkoutDate,
-                        Comparator.nullsLast(Comparator.reverseOrder())))
+        Long userId = currentUserId();
+        List<WorkoutLog> ownedWorkouts = workoutLogRepository.findByUser_Id(userId);
+        List<ExerciseSet> ownedSets = exerciseSetRepository.findByWorkoutLog_User_Id(userId);
+
+        Comparator<ExerciseSet> setOrder = Comparator
+                .comparing(ExerciseSet::getSetNumber, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(ExerciseSet::getId, Comparator.nullsLast(Comparator.naturalOrder()));
+
+        Map<Long, List<ExerciseSet>> setsByWorkoutId = ownedSets.stream()
+                .filter(set -> set.getWorkoutLog() != null && set.getWorkoutLog().getId() != null)
+                .sorted(setOrder)
+                .collect(Collectors.groupingBy(set -> set.getWorkoutLog().getId()));
+
+        return ownedWorkouts.stream()
+                .map(workout -> new WorkoutResponse(workout, setsByWorkoutId.getOrDefault(workout.getId(), List.of())))
+                .sorted(Comparator
+                        .comparing(WorkoutResponse::getWorkoutDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(WorkoutResponse::getId, Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
     }
 

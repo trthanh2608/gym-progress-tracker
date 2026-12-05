@@ -53,12 +53,28 @@ public class ExerciseSetService {
         if (workoutId == null || workoutId <= 0) {
             throw new BadRequestException("A positive workout log ID is required");
         }
-        validateFields(request.weight(), request.reps(), request.setNumber());
+        validateWeightAndReps(request.weight(), request.reps());
+        validateSetNumber(request.setNumber(), false);
 
         // Coordinate with workout updates and deletes that check for dependent sets under this lock.
         WorkoutLog workout = workoutLogRepository.findOwnedForUpdate(workoutId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Workout log not found"));
-        return exerciseSetRepository.save(new ExerciseSet(workout, request.setNumber(), request.weight(), request.reps()));
+
+        int resolvedSetNumber;
+        if (request.setNumber() == null) {
+            Integer max = exerciseSetRepository.findMaxSetNumberByWorkoutLogId(workoutId);
+            int currentMax = max == null ? 0 : max;
+            if (currentMax == Integer.MAX_VALUE) {
+                throw new ConflictException("Maximum set number reached for this workout");
+            }
+            resolvedSetNumber = currentMax + 1;
+        } else {
+            if (exerciseSetRepository.existsByWorkoutLog_IdAndSetNumber(workoutId, request.setNumber())) {
+                throw new ConflictException("Set number already exists for this workout");
+            }
+            resolvedSetNumber = request.setNumber();
+        }
+        return exerciseSetRepository.save(new ExerciseSet(workout, resolvedSetNumber, request.weight(), request.reps()));
     }
 
     @Transactional
@@ -67,7 +83,14 @@ public class ExerciseSetService {
         if (request == null) {
             throw new BadRequestException("Request body cannot be null");
         }
-        validateFields(request.weight(), request.reps(), request.setNumber());
+        validateWeightAndReps(request.weight(), request.reps());
+        validateSetNumber(request.setNumber(), true);
+        if (existing.getWorkoutLog() != null && existing.getWorkoutLog().getId() != null
+                && !request.setNumber().equals(existing.getSetNumber())
+                && exerciseSetRepository.existsByWorkoutLog_IdAndSetNumberAndIdNot(
+                        existing.getWorkoutLog().getId(), request.setNumber(), existing.getId())) {
+            throw new ConflictException("Set number already exists for this workout");
+        }
         existing.setWeight(request.weight());
         existing.setReps(request.reps());
         existing.setSetNumber(request.setNumber());
@@ -120,7 +143,7 @@ public class ExerciseSetService {
         return user.id();
     }
 
-    private void validateFields(Double weight, Integer reps, Integer setNumber) {
+    private void validateWeightAndReps(Double weight, Integer reps) {
         if (weight == null) {
             throw new BadRequestException("Weight is required");
         }
@@ -133,8 +156,14 @@ public class ExerciseSetService {
         if (reps <= 0) {
             throw new BadRequestException("Reps must be greater than 0");
         }
+    }
+
+    private void validateSetNumber(Integer setNumber, boolean required) {
         if (setNumber == null) {
-            throw new BadRequestException("Set number is required");
+            if (required) {
+                throw new BadRequestException("Set number is required");
+            }
+            return;
         }
         if (setNumber <= 0) {
             throw new BadRequestException("Set number must be greater than 0");

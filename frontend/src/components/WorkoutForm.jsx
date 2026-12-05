@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { getExercises, createWorkoutLog } from '../services/api'
+import { MAX_REPS, validateWorkoutCreateDraft } from '../utils/workoutValidation'
 
 function WorkoutForm({ onWorkoutAdded }) {
   // Exercises list and loading/error state
@@ -12,60 +13,84 @@ function WorkoutForm({ onWorkoutAdded }) {
   const [workoutDate, setWorkoutDate] = useState('')
   const [weight, setWeight] = useState('')
   const [reps, setReps] = useState('')
+  const [fieldErrors, setFieldErrors] = useState({})
 
   // Submission state
   const [submitting, setSubmitting] = useState(false)
   const [successMessage, setSuccessMessage] = useState(null)
   const [submitError, setSubmitError] = useState(null)
+  const inFlight = useRef(false)
 
   // Fetch exercises when component mounts
   useEffect(() => {
+    const controller = new AbortController()
     async function loadExercises() {
       try {
-        const data = await getExercises()
-        setExercises(data)
+        const data = await getExercises({ signal: controller.signal })
+        if (!controller.signal.aborted) {
+          setExercises(data)
+        }
       } catch (err) {
-        setError(err.message)
+        if (!controller.signal.aborted && err.name !== 'AbortError') {
+          setError(err.message)
+        }
       } finally {
-        setLoading(false)
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
       }
     }
 
     loadExercises()
+    return () => controller.abort()
   }, [])
+
+  function clearFieldError(name) {
+    setFieldErrors((previous) => (previous[name] ? { ...previous, [name]: undefined } : previous))
+    setSubmitError(null)
+    setSuccessMessage(null)
+  }
 
   // Handle form submission
   const handleSubmit = async (e) => {
     e.preventDefault()
 
-    if (submitting) {
+    if (inFlight.current || submitting) {
       return
     }
 
-    setSubmitting(true)
     setSubmitError(null)
     setSuccessMessage(null)
 
-    try {
-      const payload = {
-        exerciseId: Number(exercise),
-        workoutDate,
-        weight: parseFloat(weight),
-        reps: parseInt(reps, 10),
-      }
+    const validation = validateWorkoutCreateDraft({ exercise, workoutDate, weight, reps })
+    setFieldErrors(validation.errors)
+    if (!validation.payload) {
+      const firstInvalid = Object.keys(validation.errors)[0]
+      e.currentTarget.elements.namedItem(firstInvalid)?.focus()
+      return
+    }
 
-      await createWorkoutLog(payload)
+    inFlight.current = true
+    setSubmitting(true)
+    try {
+      await createWorkoutLog(validation.payload)
       setSuccessMessage('Workout logged successfully!')
       setExercise('')
       setWorkoutDate('')
       setWeight('')
       setReps('')
+      setFieldErrors({})
       if (typeof onWorkoutAdded === 'function') {
-        onWorkoutAdded(payload.exerciseId)
+        onWorkoutAdded(validation.payload.exerciseId)
       }
     } catch (err) {
-      setSubmitError(err.message || 'Failed to submit workout.')
+      if (err.name !== 'AbortError') {
+        setSubmitError(err instanceof TypeError
+          ? 'Cannot reach the server. Check your connection and try again.'
+          : err.message || 'Failed to submit workout.')
+      }
     } finally {
+      inFlight.current = false
       setSubmitting(false)
     }
   }
@@ -75,21 +100,27 @@ function WorkoutForm({ onWorkoutAdded }) {
       <h2 className="form-title">Log Workout</h2>
 
       {loading && <p className="status-message">Loading exercises...</p>}
-      {error && <p className="error-message">Error: {error}</p>}
-      {successMessage && <p className="success-message">{successMessage}</p>}
-      {submitError && <p className="error-message">{submitError}</p>}
+      {error && <p className="error-message" role="alert">Error: {error}</p>}
+      {successMessage && <p className="success-message" role="status">{successMessage}</p>}
+      {submitError && <p className="error-message" role="alert">{submitError}</p>}
 
-      <form onSubmit={handleSubmit} className="workout-form">
+      <form onSubmit={handleSubmit} className="workout-form" noValidate aria-busy={submitting}>
         <div className="form-group">
           <label htmlFor="exercise" className="form-label">
             Exercise
           </label>
           <select
             id="exercise"
+            name="exercise"
             value={exercise}
-            onChange={(e) => setExercise(e.target.value)}
+            onChange={(e) => {
+              setExercise(e.target.value)
+              clearFieldError('exercise')
+            }}
             className="form-control"
             disabled={loading || submitting}
+            aria-invalid={Boolean(fieldErrors.exercise)}
+            aria-describedby={fieldErrors.exercise ? 'exercise-error' : undefined}
             required
           >
             <option value="">Select an exercise</option>
@@ -99,6 +130,11 @@ function WorkoutForm({ onWorkoutAdded }) {
               </option>
             ))}
           </select>
+          {fieldErrors.exercise && (
+            <p id="exercise-error" className="field-error-message" role="alert">
+              {fieldErrors.exercise}
+            </p>
+          )}
         </div>
 
         <div className="form-group">
@@ -107,13 +143,24 @@ function WorkoutForm({ onWorkoutAdded }) {
           </label>
           <input
             id="workoutDate"
+            name="workoutDate"
             type="date"
             value={workoutDate}
-            onChange={(e) => setWorkoutDate(e.target.value)}
+            onChange={(e) => {
+              setWorkoutDate(e.target.value)
+              clearFieldError('workoutDate')
+            }}
             className="form-control"
             disabled={loading || submitting}
+            aria-invalid={Boolean(fieldErrors.workoutDate)}
+            aria-describedby={fieldErrors.workoutDate ? 'workoutDate-error' : undefined}
             required
           />
+          {fieldErrors.workoutDate && (
+            <p id="workoutDate-error" className="field-error-message" role="alert">
+              {fieldErrors.workoutDate}
+            </p>
+          )}
         </div>
 
         <div className="form-group">
@@ -122,16 +169,28 @@ function WorkoutForm({ onWorkoutAdded }) {
           </label>
           <input
             id="weight"
+            name="weight"
             type="number"
             value={weight}
-            onChange={(e) => setWeight(e.target.value)}
+            onChange={(e) => {
+              setWeight(e.target.value)
+              clearFieldError('weight')
+            }}
             placeholder="e.g. 60"
             className="form-control"
             min="0"
-            step="0.5"
+            step="any"
+            inputMode="decimal"
             disabled={loading || submitting}
+            aria-invalid={Boolean(fieldErrors.weight)}
+            aria-describedby={fieldErrors.weight ? 'weight-error' : undefined}
             required
           />
+          {fieldErrors.weight && (
+            <p id="weight-error" className="field-error-message" role="alert">
+              {fieldErrors.weight}
+            </p>
+          )}
         </div>
 
         <div className="form-group">
@@ -140,15 +199,29 @@ function WorkoutForm({ onWorkoutAdded }) {
           </label>
           <input
             id="reps"
+            name="reps"
             type="number"
             value={reps}
-            onChange={(e) => setReps(e.target.value)}
+            onChange={(e) => {
+              setReps(e.target.value)
+              clearFieldError('reps')
+            }}
             placeholder="e.g. 10"
             className="form-control"
             min="1"
+            max={MAX_REPS}
+            step="1"
+            inputMode="numeric"
             disabled={loading || submitting}
+            aria-invalid={Boolean(fieldErrors.reps)}
+            aria-describedby={fieldErrors.reps ? 'reps-error' : undefined}
             required
           />
+          {fieldErrors.reps && (
+            <p id="reps-error" className="field-error-message" role="alert">
+              {fieldErrors.reps}
+            </p>
+          )}
         </div>
 
         <button
@@ -215,6 +288,10 @@ function WorkoutForm({ onWorkoutAdded }) {
           transition: border-color 0.2s ease, box-shadow 0.2s ease;
         }
 
+        .form-control[aria-invalid="true"] {
+          border-color: #ef4444;
+        }
+
         .form-control:focus {
           border-color: var(--accent);
           box-shadow: 0 0 0 3px var(--accent-bg);
@@ -223,6 +300,12 @@ function WorkoutForm({ onWorkoutAdded }) {
         .form-control:disabled {
           opacity: 0.7;
           cursor: not-allowed;
+        }
+
+        .field-error-message {
+          margin: 0;
+          font-size: 13px;
+          color: #ef4444;
         }
 
         .submit-button {

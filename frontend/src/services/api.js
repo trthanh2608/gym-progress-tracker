@@ -196,8 +196,28 @@ export async function getExercises() {
   return response.json()
 }
 
-export async function createWorkoutLog(workoutLog) {
-  const request = privateRequest()
+async function checkWorkoutMutation(response, action, record) {
+  if (response.ok) return
+  if (response.status === 429) {
+    throw new Error(await buildRateLimitMessage(response, 'Too many requests'))
+  }
+  if (response.status === 400) {
+    throw new Error(`Please check the ${record} values (weight >= 0, whole-number reps >= 1) and try again.`)
+  }
+  if (response.status === 403) {
+    throw new Error('Could not verify this request. Please try again.')
+  }
+  if (response.status === 404) {
+    throw new Error(`This ${record} is no longer available.`)
+  }
+  if (response.status === 409) {
+    throw new Error(`This ${record} conflicts with an existing record. Refresh and try again.`)
+  }
+  throw new Error(`Could not ${action} this ${record}. Please try again.`)
+}
+
+export async function createWorkoutLog(workoutLog, { signal } = {}) {
+  const request = privateRequest(signal)
   const response = await request.fetch('/workout-logs', {
     method: 'POST',
     headers: {
@@ -206,17 +226,12 @@ export async function createWorkoutLog(workoutLog) {
     body: JSON.stringify(workoutLog),
   })
 
-  if (!response.ok) {
-    throw new Error(
-      `Failed to create workout log: ${response.status} ${response.statusText}`,
-    )
-  }
-
+  await checkWorkoutMutation(response, 'save', 'workout')
   return request.json(response)
 }
 
-export async function createExerciseSet(exerciseSet) {
-  const request = privateRequest()
+export async function createExerciseSet(exerciseSet, { signal } = {}) {
+  const request = privateRequest(signal)
   const response = await request.fetch('/exercise-sets', {
     method: 'POST',
     headers: {
@@ -225,17 +240,12 @@ export async function createExerciseSet(exerciseSet) {
     body: JSON.stringify(exerciseSet),
   })
 
-  if (!response.ok) {
-    throw new Error(
-      `Failed to create exercise set: ${response.status} ${response.statusText}`,
-    )
-  }
-
+  await checkWorkoutMutation(response, 'add', 'exercise set')
   return request.json(response)
 }
 
-export async function getWorkoutHistory() {
-  const request = privateRequest()
+export async function getWorkoutHistory({ signal } = {}) {
+  const request = privateRequest(signal)
   const response = await request.fetch('/workout-logs/history')
 
   if (!response.ok) {
@@ -393,9 +403,9 @@ export async function getExerciseProgress(exerciseId, { signal } = {}) {
 
   return request.json(response)
 }
-export async function updateExerciseSet(setId, exerciseSet) {
-  const request = privateRequest()
-  const response = await request.fetch(`/exercise-sets/${setId}`, {
+export async function updateExerciseSet(setId, exerciseSet, { signal } = {}) {
+  const request = privateRequest(signal)
+  const response = await request.fetch(`/exercise-sets/${encodeURIComponent(setId)}`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -403,21 +413,16 @@ export async function updateExerciseSet(setId, exerciseSet) {
     body: JSON.stringify(exerciseSet),
   })
 
-  if (!response.ok) {
-    throw new Error(`Failed to update exercise set: ${response.status} ${response.statusText}`)
-  }
+  await checkWorkoutMutation(response, 'save', 'exercise set')
   return request.json(response)
 }
 
 // Delete a single exercise set (DELETE /api/exercise-sets/{id})
-export async function deleteExerciseSet(setId) {
-  const response = await privateRequest().fetch(`/exercise-sets/${setId}`, {
+export async function deleteExerciseSet(setId, { signal } = {}) {
+  const response = await privateRequest(signal).fetch(`/exercise-sets/${encodeURIComponent(setId)}`, {
     method: 'DELETE',
   })
 
-  if (!response.ok) {
-    throw new Error(`Failed to delete exercise set: ${response.status} ${response.statusText}`)
-  }
+  await checkWorkoutMutation(response, 'delete', 'exercise set')
   // DELETE returns no body (204 No Content)
-
 }

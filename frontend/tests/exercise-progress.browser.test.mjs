@@ -39,7 +39,14 @@ function browserScenario() {
     if (endpoint === '/api/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'test-token' })
     if (endpoint === '/api/exercises') return json(exercises)
     if (endpoint === '/api/workout-logs' && method === 'GET') return json(workouts)
-    if (endpoint === '/api/workout-logs/history') return json(sets)
+    if (endpoint === '/api/workout-logs/history') {
+      return json(workouts.map(w => ({
+        ...w,
+        sets: sets
+          .filter(s => s.id === w.id || s.workoutLogId === w.id)
+          .map(s => ({ id: s.exerciseSetId, setNumber: s.setNumber, weight: s.weight, reps: s.reps })),
+      })))
+    }
     if (endpoint === '/api/body-weight-logs' || endpoint === '/api/nutrition-logs') return json([])
     const progress = /^\/api\/exercises\/(\d+)\/progress$/.exec(endpoint)
     if (progress) {
@@ -61,14 +68,23 @@ function browserScenario() {
       workouts.push({ id: set.id, exercise: set.exercise, workoutDate })
       return json(set)
     }
+    if (endpoint === '/api/exercise-sets' && method === 'POST') {
+      const { workoutLogId, weight, reps } = JSON.parse(options.body)
+      const workout = workouts.find(w => w.id === workoutLogId)
+      const setNumber = sets.filter(s => (s.workoutLogId ?? s.id) === workoutLogId).length + 1
+      const id = nextId++
+      const created = { id, workoutLogId, exercise: workout.exercise, exerciseSetId: id, workoutDate: workout.workoutDate, weight, reps, setNumber }
+      sets.push(created)
+      return json({ id, setNumber, weight, reps })
+    }
     const setId = Number(endpoint.split('/').at(-1))
     if (endpoint.startsWith('/api/exercise-sets/') && method === 'PUT') {
-      const set = sets.find(item => item.id === setId)
+      const set = sets.find(item => item.exerciseSetId === setId)
       Object.assign(set, JSON.parse(options.body))
       return json(set)
     }
     if (endpoint.startsWith('/api/exercise-sets/') && method === 'DELETE') {
-      sets = sets.filter(set => set.id !== setId)
+      sets = sets.filter(set => set.exerciseSetId !== setId)
       return new Response(null, { status: 204 })
     }
     throw new Error('Unexpected mocked request ' + method + ' ' + endpoint)
@@ -92,8 +108,10 @@ function browserScenario() {
   }
   const waitForWeight = weight => waitFor(() => labels().some(label => label.includes(', ' + weight + ' kg,')),
     weight + ' kg point')
-  const historyRow = weight => all('.workout-history-item').find(item =>
+  const historyRow = weight => all('.workout-set-row').find(item =>
     item.querySelector('.workout-stat-badge strong')?.textContent === String(weight))
+  const workoutCardByWeight = weight => all('.workout-history-item').find(card =>
+    [...card.querySelectorAll('.workout-stat-badge strong')].some(el => el.textContent === String(weight)))
   const change = (input, value) => {
     const prototype = input instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(input, value)
@@ -170,18 +188,36 @@ function browserScenario() {
     await waitForWeight(30)
     check(progressRequests.length === ++count, 'Workout creation should refresh this chart once')
 
-    historyRow(30).querySelector('button').click()
-    const weightInput = '.workout-edit-form input[aria-label="Weight in kg"]'
-    await waitFor(() => find(weightInput), 'workout edit form')
+    // Adding a heavier set to an existing workout also refreshes the chart.
+    workoutCardByWeight(30).querySelector('.workout-item-header button').click()
+    await waitFor(() => find('.workout-set-dialog input[name="weight"]'), 'add set dialog')
+    change(find('.workout-set-dialog input[name="weight"]'), '31.5')
+    change(find('.workout-set-dialog input[name="reps"]'), '6')
+    find('.workout-set-dialog .log-action--save').click()
+    await waitForWeight(31.5)
+    check(progressRequests.length === ++count, 'Adding a set should refresh this chart once')
+
+    historyRow(31.5).querySelector('button').click()
+    const weightInput = '.workout-set-dialog input[name="weight"]'
+    await waitFor(() => find(weightInput), 'workout set edit dialog')
     change(find(weightInput), '33.5')
-    find('.workout-edit-form button').click()
+    find('.workout-set-dialog .log-action--save').click()
     await waitForWeight(33.5)
     check(progressRequests.length === ++count, 'Set editing should refresh this chart once')
 
     await waitFor(() => historyRow(33.5), 'edited set in history')
     historyRow(33.5).querySelectorAll('button')[1].click()
-    await waitForWeight(23.5)
+    await waitFor(() => find('.workout-set-dialog .log-action--danger'), 'delete set dialog')
+    find('.workout-set-dialog .log-action--danger').click()
+    await waitForWeight(30)
     check(progressRequests.length === ++count, 'Set deletion should refresh this chart once')
+
+    await waitFor(() => historyRow(30), 'remaining set in history')
+    historyRow(30).querySelectorAll('button')[1].click()
+    await waitFor(() => find('.workout-set-dialog .log-action--danger'), 'delete final set dialog')
+    find('.workout-set-dialog .log-action--danger').click()
+    await waitForWeight(23.5)
+    check(progressRequests.length === ++count, 'Final set deletion should refresh this chart once')
 
     await create(2, 65)
     check(progressRequests.length === count, 'An unrelated exercise mutation should not refetch this chart')

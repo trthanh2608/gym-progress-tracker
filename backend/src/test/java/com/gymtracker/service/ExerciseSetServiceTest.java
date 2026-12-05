@@ -3,6 +3,7 @@ package com.gymtracker.service;
 import com.gymtracker.dto.ExerciseSetCreateRequest;
 import com.gymtracker.dto.ExerciseSetUpdateRequest;
 import com.gymtracker.exception.BadRequestException;
+import com.gymtracker.exception.ConflictException;
 import com.gymtracker.exception.ResourceNotFoundException;
 import com.gymtracker.model.ExerciseSet;
 import com.gymtracker.model.User;
@@ -142,6 +143,48 @@ class ExerciseSetServiceTest {
                 () -> exerciseSetService.updateExerciseSet(404L, new ExerciseSetUpdateRequest(2, 23.5, 8)));
         assertEquals("Exercise set not found", exception.getMessage());
         verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+    }
+
+    @Test
+    void createExerciseSet_omittedSetNumber_assignsNextSequentialSetNumber() {
+        when(workoutLogRepository.findOwnedForUpdate(10L, OWNER.id())).thenReturn(Optional.of(originalWorkoutLog));
+        when(exerciseSetRepository.findMaxSetNumberByWorkoutLogId(10L)).thenReturn(2);
+        when(exerciseSetRepository.save(any(ExerciseSet.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ExerciseSet created = exerciseSetService.createExerciseSet(
+                new ExerciseSetCreateRequest(10L, null, null, 23.5, 12));
+
+        assertEquals(3, created.getSetNumber());
+        assertEquals(23.5, created.getWeight());
+        assertEquals(12, created.getReps());
+        assertSame(originalWorkoutLog, created.getWorkoutLog());
+    }
+
+    @Test
+    void createAndUpdateExerciseSet_duplicateSetNumber_throwsConflictWithoutSaving() {
+        when(workoutLogRepository.findOwnedForUpdate(10L, OWNER.id())).thenReturn(Optional.of(originalWorkoutLog));
+        when(exerciseSetRepository.existsByWorkoutLog_IdAndSetNumber(10L, 1)).thenReturn(true);
+
+        assertThrows(ConflictException.class, () -> exerciseSetService.createExerciseSet(
+                new ExerciseSetCreateRequest(10L, null, 1, 23.5, 8)));
+
+        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
+        when(exerciseSetRepository.existsByWorkoutLog_IdAndSetNumberAndIdNot(10L, 2, 50L)).thenReturn(true);
+        assertThrows(ConflictException.class, () -> exerciseSetService.updateExerciseSet(
+                50L, new ExerciseSetUpdateRequest(2, 23.5, 8)));
+
+        verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+    }
+
+    @Test
+    void deleteExerciseSet_neverTouchesParentWorkoutLog() {
+        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
+
+        exerciseSetService.deleteExerciseSet(50L);
+
+        verify(exerciseSetRepository).delete(existingSet);
+        verify(exerciseSetRepository).flush();
+        verifyNoInteractions(workoutLogRepository);
     }
 
     @ParameterizedTest

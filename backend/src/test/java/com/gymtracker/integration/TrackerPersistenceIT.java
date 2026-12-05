@@ -278,6 +278,111 @@ class TrackerPersistenceIT {
         assertThat(sets.count()).isZero();
     }
 
+    @Test
+    void multiSetWorkoutLifecyclePreservesEmptyWorkoutsRejectsFractionsAndEnforcesOwnership() throws Exception {
+        // 1. Reject fractional reps on create
+        mvc.perform(post("/api/workout-logs").with(sessionUser(principal(alice))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"exerciseId":%d,"workoutDate":"%s","weight":23.5,"reps":2.5}
+                                """.formatted(exercise.getId(), LATER)))
+                .andExpect(status().isBadRequest());
+        assertThat(workouts.count()).isZero();
+
+        // 2. Create workout with valid set
+        String createdJson = mvc.perform(post("/api/workout-logs").with(sessionUser(principal(alice))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"exerciseId":%d,"workoutDate":"%s","weight":23.5,"reps":8}
+                                """.formatted(exercise.getId(), LATER)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        Long workoutId = workouts.findByUser_Id(alice.getId()).get(0).getId();
+        assertThat(createdJson).contains("\"weight\":23.5");
+
+        // 3. Reject fractional reps on add set, then add valid 2nd set (auto setNumber = 2)
+        mvc.perform(post("/api/exercise-sets").with(sessionUser(principal(alice))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"workoutLogId":%d,"weight":25.5,"reps":2.5}
+                                """.formatted(workoutId)))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(post("/api/exercise-sets").with(sessionUser(principal(alice))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"workoutLogId":%d,"weight":25.5,"reps":6}
+                                """.formatted(workoutId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.setNumber").value(2))
+                .andExpect(jsonPath("$.weight").value(25.5))
+                .andExpect(jsonPath("$.reps").value(6));
+
+        var aliceSets = sets.findByWorkoutLog_User_Id(alice.getId());
+        assertThat(aliceSets).hasSize(2);
+        Long firstSetId = aliceSets.get(0).getId();
+        Long secondSetId = aliceSets.get(1).getId();
+
+        // 4. Reject fractional reps on update, then update valid decimal weight & integer reps
+        mvc.perform(put("/api/exercise-sets/{id}", firstSetId).with(sessionUser(principal(alice))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"setNumber":1,"weight":24.5,"reps":2.5}
+                                """))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/exercise-sets/{id}", firstSetId).with(sessionUser(principal(alice))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"setNumber":1,"weight":24.5,"reps":10}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.weight").value(24.5))
+                .andExpect(jsonPath("$.reps").value(10));
+
+        // 5. Foreign user B cannot add a set to A's workout
+        mvc.perform(post("/api/exercise-sets").with(sessionUser(principal(bob))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"workoutLogId":%d,"weight":50.0,"reps":5}
+                                """.formatted(workoutId)))
+                .andExpect(status().isNotFound());
+
+        // 6. Delete both sets -> parent WorkoutLog remains in /api/workout-logs AND /api/workout-logs/history
+        mvc.perform(delete("/api/exercise-sets/{id}", firstSetId).with(sessionUser(principal(alice))).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete("/api/exercise-sets/{id}", secondSetId).with(sessionUser(principal(alice))).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertThat(sets.findByWorkoutLog_User_Id(alice.getId())).isEmpty();
+        assertThat(workouts.findByUser_Id(alice.getId())).hasSize(1);
+        mvc.perform(get("/api/workout-logs").with(sessionUser(principal(alice))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(workoutId));
+        mvc.perform(get("/api/workout-logs/history").with(sessionUser(principal(alice))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(workoutId))
+                .andExpect(jsonPath("$[0].sets.length()").value(0));
+
+        // 7. Add a new set to the empty workout (auto setNumber = 1)
+        mvc.perform(post("/api/exercise-sets").with(sessionUser(principal(alice))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"workoutLogId":%d,"weight":27.5,"reps":12}
+                                """.formatted(workoutId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.setNumber").value(1))
+                .andExpect(jsonPath("$.weight").value(27.5))
+                .andExpect(jsonPath("$.reps").value(12));
+        mvc.perform(get("/api/workout-logs/history").with(sessionUser(principal(alice))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].sets.length()").value(1))
+                .andExpect(jsonPath("$[0].sets[0].weight").value(27.5))
+                .andExpect(jsonPath("$[0].sets[0].reps").value(12));
+    }
+
     private ExerciseSet saveSet(User owner, LocalDate date, double weight) {
         WorkoutLog workout = workouts.save(new WorkoutLog(owner, exercise, date));
         return sets.save(new ExerciseSet(workout, 1, weight, 8));

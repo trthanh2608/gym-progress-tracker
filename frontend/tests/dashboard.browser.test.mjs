@@ -54,7 +54,14 @@ async function dashboardScenario(mode) {
       if (path === '/api/auth/me') return json({ id: 7, username: 'student' })
       if (path === '/api/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'test-token' })
       if (path === '/api/exercises') return json([exercise, otherExercise])
-      if (path === historyPath) return json(history)
+      if (path === historyPath) {
+      return json(workouts.map((w) => ({
+        ...w,
+        sets: history
+          .filter((h) => h.id === w.id)
+          .map((h) => ({ id: h.exerciseSetId, setNumber: h.setNumber, weight: h.weight, reps: h.reps })),
+      })))
+    }
       if (path === workoutsPath) {
         if (expireWorkouts) return json({}, 401)
         if (empty && times === 1) {
@@ -163,7 +170,7 @@ async function dashboardScenario(mode) {
     return
   }
 
-  await waitFor(() => countText() === '2' && historyRows().length === 5, 'two workouts with five sets')
+  await waitFor(() => countText() === '2' && all('.workout-set-row').length === 5, 'two workouts with five sets')
   await waitFor(() => card(1).includes('72.35 kg') && card(2).includes('2154.75 kcal'), 'latest dated measurements')
   check(card(1).includes('2026-11-19') && !card(1).includes('92 kg'), 'Legacy weight dates sorted incorrectly')
   check(card(2).includes('123.25 g protein') && card(2).includes('0 g carbs') && card(2).includes('Fat unavailable'),
@@ -180,12 +187,16 @@ async function dashboardScenario(mode) {
 
   let previous = counts()
   addWorkout()
-  await waitFor(() => countText() === '3' && historyRows().length === 6, 'new workout and set')
+  await waitFor(() => countText() === '3' && all('.workout-set-row').length === 6, 'new workout and set')
   sameCounts(previous, [1, 0, 0], 'workout creation')
   previous = counts()
-  const newSet = historyRows().find(row => row.querySelector('.workout-stat-badge strong')?.textContent === '55')
+  const newSet = all('.workout-set-row').find(row => row.querySelector('.workout-stat-badge strong')?.textContent === '55')
   newSet.querySelectorAll('button')[1].click()
-  await waitFor(() => historyRows().length === 5, 'last set deleted from the new workout')
+  await waitFor(() => find('.workout-set-dialog'), 'delete set confirmation dialog')
+  find('.workout-set-dialog .log-action--danger').click()
+  await waitFor(() => all('.workout-set-row').length === 5, 'last set deleted from the new workout')
+  check(historyRows().length === 3, 'Deleting the last set removed the empty workout from Workout History')
+  check(text('.workout-history-section').includes('No sets recorded yet.'), 'Empty workout state missing')
   check(countText() === '3', 'Deleting a set changed the workout count')
   sameCounts(previous, [0, 0, 0], 'set deletion')
 

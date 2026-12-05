@@ -100,6 +100,23 @@ class ExerciseSetControllerTest {
                         .filter(workout -> workout.getId().equals(call.getArgument(0)))
                         .filter(workout -> owns(workout, call.getArgument(1)))
                         .findFirst());
+        when(exerciseSetRepository.findMaxSetNumberByWorkoutLogId(anyLong())).thenAnswer(call ->
+                sets.stream()
+                        .filter(set -> set.getWorkoutLog() != null && call.getArgument(0).equals(set.getWorkoutLog().getId()))
+                        .map(ExerciseSet::getSetNumber)
+                        .filter(java.util.Objects::nonNull)
+                        .max(Integer::compareTo)
+                        .orElse(0));
+        when(exerciseSetRepository.existsByWorkoutLog_IdAndSetNumber(anyLong(), any(Integer.class))).thenAnswer(call ->
+                sets.stream().anyMatch(set -> set.getWorkoutLog() != null
+                        && call.getArgument(0).equals(set.getWorkoutLog().getId())
+                        && call.getArgument(1).equals(set.getSetNumber())));
+        when(exerciseSetRepository.existsByWorkoutLog_IdAndSetNumberAndIdNot(
+                anyLong(), any(Integer.class), anyLong())).thenAnswer(call ->
+                sets.stream().anyMatch(set -> set.getWorkoutLog() != null
+                        && call.getArgument(0).equals(set.getWorkoutLog().getId())
+                        && call.getArgument(1).equals(set.getSetNumber())
+                        && !call.getArgument(2).equals(set.getId())));
     }
 
     @Test
@@ -233,10 +250,15 @@ class ExerciseSetControllerTest {
             "{\"weight\":\"NaN\",\"reps\":8,\"setNumber\":2}",
             "{\"weight\":\"Infinity\",\"reps\":8,\"setNumber\":2}",
             "{\"weight\":23.5,\"reps\":0,\"setNumber\":2}",
+            "{\"weight\":23.5,\"reps\":-3,\"setNumber\":2}",
+            "{\"weight\":23.5,\"reps\":2.5,\"setNumber\":2}",
+            "{\"weight\":23.5,\"reps\":2.0,\"setNumber\":2}",
+            "{\"weight\":23.5,\"reps\":2147483648,\"setNumber\":2}",
+            "{\"weight\":23.5,\"reps\":\"8\",\"setNumber\":2}",
             "{\"weight\":23.5,\"reps\":8,\"setNumber\":0}",
+            "{\"weight\":23.5,\"reps\":8,\"setNumber\":1.5}",
             "{\"reps\":8,\"setNumber\":2}",
-            "{\"weight\":23.5,\"setNumber\":2}",
-            "{\"weight\":23.5,\"reps\":8}"
+            "{\"weight\":23.5,\"setNumber\":2}"
     })
     void invalidFieldsReturnBadRequestForCreateAndUpdate(String requestBody)
             throws Exception {
@@ -254,6 +276,39 @@ class ExerciseSetControllerTest {
                 .andExpect(jsonPath("$.message").isNotEmpty());
 
         assertEquals(20.0, setA.getWeight());
+        verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+    }
+
+    @Test
+    void updateRequiresSetNumberWhileCreateAutoAssignsNextSetNumberDeterministically() throws Exception {
+        mockMvc.perform(put(PATH + "/50").with(sessionUser(USER_A)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"weight\":23.5,\"reps\":8}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Set number is required"));
+
+        when(exerciseSetRepository.save(any(ExerciseSet.class))).thenAnswer(call -> {
+            ExerciseSet created = call.getArgument(0);
+            created.setId(91L);
+            return created;
+        });
+
+        mockMvc.perform(post(PATH).with(sessionUser(USER_A)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"workoutLogId\":10,\"weight\":23.5,\"reps\":8}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.setNumber").value(2))
+                .andExpect(jsonPath("$.weight").value(23.5))
+                .andExpect(jsonPath("$.reps").value(8));
+    }
+
+    @Test
+    void duplicateSetNumberOnCreateReturnsConflict() throws Exception {
+        mockMvc.perform(post(PATH).with(sessionUser(USER_A)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"workoutLogId\":10,\"weight\":23.5,\"reps\":8,\"setNumber\":1}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
         verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
     }
 

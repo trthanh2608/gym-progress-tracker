@@ -1,6 +1,7 @@
 package com.gymtracker.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import java.time.LocalDate;
 
@@ -11,6 +12,7 @@ public class WorkoutLogRequest {
     private Long exerciseId;
     private LocalDate workoutDate;
     private Double weight;
+    @JsonDeserialize(using = StrictIntegerDeserializer.class)
     private Integer reps;
     private ExerciseReference exercise;
 

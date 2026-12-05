@@ -133,17 +133,27 @@ class WorkoutLogServiceTest {
     }
 
     @Test
-    void historyQueriesThroughOwnedParentAndSortsNewestFirstWithNullDatesLast() {
+    void historyQueriesOwnedWorkoutsIncludingEmptyAndSortsNewestFirstWithNullDatesLast() {
         WorkoutLog dated = record(10L);
+        WorkoutLog emptyToday = new WorkoutLog(13L, owner, exercise, DATE);
         WorkoutLog older = new WorkoutLog(11L, owner, exercise, DATE.minusDays(1));
         WorkoutLog undated = new WorkoutLog(12L, owner, exercise, null);
+        when(workouts.findByUser_Id(41L)).thenReturn(List.of(undated, older, dated, emptyToday));
         when(sets.findByWorkoutLog_User_Id(41L)).thenReturn(List.of(
-                new ExerciseSet(203L, undated, 1, 50.0, 5), new ExerciseSet(202L, older, 1, 55.0, 6),
+                new ExerciseSet(203L, undated, 1, 50.0, 5),
+                new ExerciseSet(202L, older, 1, 55.0, 6),
+                new ExerciseSet(204L, dated, 2, 62.5, 6),
                 new ExerciseSet(201L, dated, 1, 59.5, 8)));
+
         List<WorkoutResponse> history = service.getWorkoutHistory();
-        assertEquals(List.of(201L, 202L, 203L), history.stream().map(WorkoutResponse::getExerciseSetId).toList());
-        assertEquals(59.5, history.get(0).getWeight());
-        assertNull(history.get(2).getWorkoutDate());
+        assertEquals(List.of(13L, 10L, 11L, 12L), history.stream().map(WorkoutResponse::getId).toList());
+        assertTrue(history.get(0).getSets().isEmpty());
+        assertNull(history.get(0).getExerciseSetId());
+        assertEquals(List.of(201L, 204L),
+                history.get(1).getSets().stream().map(ExerciseSet::getId).toList());
+        assertEquals(59.5, history.get(1).getWeight());
+        assertNull(history.get(3).getWorkoutDate());
+        verify(workouts, never()).findAll();
         verify(sets, never()).findAll();
     }
 

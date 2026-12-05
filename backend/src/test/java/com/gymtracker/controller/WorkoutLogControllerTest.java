@@ -139,26 +139,40 @@ class WorkoutLogControllerTest {
     }
 
     @Test
-    void historyContainsOnlySetsThroughOwnedParentsAndPreservesReactFields() throws Exception {
+    void historyContainsAllOwnedWorkoutsIncludingZeroSetWorkoutsSortedNewestFirst() throws Exception {
+        // Add a 2nd set to workout 10 to verify multi-set grouping and setNumber ordering.
+        setRecords.put(104L, new ExerciseSet(104L, records.get(10L), 2, 62.5, 6));
+
         mvc.perform(get(BASE + "/history").with(sessionUser(A))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[0].exerciseSetId").value(101))
-                .andExpect(jsonPath("$[0].exerciseName").value("Squat"))
+                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$[0].id").value(13))
                 .andExpect(jsonPath("$[0].workoutDate").value("2026-11-16"))
-                .andExpect(jsonPath("$[0].weight").value(59.5)).andExpect(jsonPath("$[0].reps").value(8))
-                .andExpect(jsonPath("$[0].setNumber").value(1))
-                .andExpect(jsonPath("$[0].exerciseSet.id").value(101))
-                .andExpect(jsonPath("$[0].sets[0].id").value(101))
-                .andExpect(jsonPath("$[0].workoutLog.id").value(10))
-                .andExpect(jsonPath("$[0].user.password").doesNotExist())
-                .andExpect(jsonPath("$[1].exerciseSetId").value(102))
-                .andExpect(jsonPath("$[2].exerciseSetId").value(103))
-                .andExpect(jsonPath("$[2].workoutDate").isEmpty());
+                .andExpect(jsonPath("$[0].sets.length()").value(0))
+                .andExpect(jsonPath("$[0].exerciseSetId").isEmpty())
+                .andExpect(jsonPath("$[1].id").value(10))
+                .andExpect(jsonPath("$[1].exerciseSetId").value(101))
+                .andExpect(jsonPath("$[1].exerciseName").value("Squat"))
+                .andExpect(jsonPath("$[1].workoutDate").value("2026-11-16"))
+                .andExpect(jsonPath("$[1].weight").value(59.5)).andExpect(jsonPath("$[1].reps").value(8))
+                .andExpect(jsonPath("$[1].setNumber").value(1))
+                .andExpect(jsonPath("$[1].exerciseSet.id").value(101))
+                .andExpect(jsonPath("$[1].sets.length()").value(2))
+                .andExpect(jsonPath("$[1].sets[0].id").value(101))
+                .andExpect(jsonPath("$[1].sets[1].id").value(104))
+                .andExpect(jsonPath("$[1].sets[1].weight").value(62.5))
+                .andExpect(jsonPath("$[1].workoutLog.id").value(10))
+                .andExpect(jsonPath("$[1].user.password").doesNotExist())
+                .andExpect(jsonPath("$[2].id").value(11))
+                .andExpect(jsonPath("$[2].exerciseSetId").value(102))
+                .andExpect(jsonPath("$[3].id").value(12))
+                .andExpect(jsonPath("$[3].exerciseSetId").value(103))
+                .andExpect(jsonPath("$[3].workoutDate").isEmpty());
         mvc.perform(get(BASE + "/history").with(sessionUser(B))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].exerciseSetId").value(201));
         mvc.perform(get(BASE + "/history").with(sessionUser(new SessionUser(99L, "new", "new@example.com"))))
                 .andExpect(status().isOk()).andExpect(content().json("[]"));
         verify(sets, never()).findAll();
+        verify(workouts, never()).findAll();
     }
 
     @Test
@@ -277,12 +291,26 @@ class WorkoutLogControllerTest {
             "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":\"NaN\",\"reps\":8}",
             "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":-1,\"reps\":8}",
             "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5,\"reps\":0}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5,\"reps\":-3}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5,\"reps\":2.5}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5,\"reps\":2.0}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5,\"reps\":2147483648}",
+            "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5,\"reps\":\"8\"}",
             "{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":59.5,\"reps\":\"bad\"}"})
     void invalidCreationReturns400WithoutWrites(String json) throws Exception {
         mvc.perform(post(BASE).with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
         verify(workouts, never()).save(any());
         verify(sets, never()).save(any());
+    }
+
+    @Test
+    void creationAcceptsDecimalWeightWithExactIntegerReps() throws Exception {
+        mvc.perform(post(BASE).with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"exerciseId\":2,\"workoutDate\":\"2026-11-16\",\"weight\":23.5,\"reps\":12}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.weight").value(23.5))
+                .andExpect(jsonPath("$.reps").value(12));
     }
 
     @ParameterizedTest

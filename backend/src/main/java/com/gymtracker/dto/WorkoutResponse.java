@@ -27,24 +27,30 @@ public class WorkoutResponse {
     }
 
     public WorkoutResponse(WorkoutLog workoutLog, ExerciseSet exerciseSet) {
+        this(workoutLog, exerciseSet == null ? List.of() : Collections.singletonList(exerciseSet));
+    }
+
+    public WorkoutResponse(WorkoutLog workoutLog, List<ExerciseSet> workoutSets) {
         this.workoutLog = workoutLog;
-        this.exerciseSet = exerciseSet;
         if (workoutLog != null) {
             this.id = workoutLog.getId();
             this.user = workoutLog.getUser();
             this.exercise = workoutLog.getExercise();
             this.workoutDate = workoutLog.getWorkoutDate();
         }
-        if (exerciseSet != null) {
+        List<ExerciseSet> safeSets = workoutSets == null ? List.of() : List.copyOf(workoutSets);
+        this.sets = safeSets;
+        if (!safeSets.isEmpty()) {
+            ExerciseSet first = safeSets.get(0);
+            this.exerciseSet = first;
             if (this.id == null) {
-                this.id = exerciseSet.getId();
+                this.id = first.getId();
             }
-            // Save the unique ID of this exercise set so the frontend can edit/delete it
-            this.exerciseSetId = exerciseSet.getId();
-            this.setNumber = exerciseSet.getSetNumber();
-            this.weight = exerciseSet.getWeight();
-            this.reps = exerciseSet.getReps();
-            this.sets = Collections.singletonList(exerciseSet);
+            // Save the unique ID of the first set for legacy callers, while exposing all sets in sets[].
+            this.exerciseSetId = first.getId();
+            this.setNumber = first.getSetNumber();
+            this.weight = first.getWeight();
+            this.reps = first.getReps();
         }
     }
 

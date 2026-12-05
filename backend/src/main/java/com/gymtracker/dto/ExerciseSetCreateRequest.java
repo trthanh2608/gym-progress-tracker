@@ -1,10 +1,13 @@
 package com.gymtracker.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ExerciseSetCreateRequest(Long workoutLogId, WorkoutReference workoutLog,
-        Integer setNumber, Double weight, Integer reps) {
+        @JsonDeserialize(using = StrictIntegerDeserializer.class) Integer setNumber,
+        Double weight,
+        @JsonDeserialize(using = StrictIntegerDeserializer.class) Integer reps) {
 
     public Long parentId() {
         if (workoutLogId != null) {

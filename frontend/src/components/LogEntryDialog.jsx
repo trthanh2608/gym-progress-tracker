@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import './LogEntryDialog.css'
 
 export default function LogEntryDialog({
-  className, mode, title, description, editor, mutate, onDismiss, onSuccess, children,
+  className, mode, title, description, editor, mutate, onDismiss, onSuccess,
+  submitLabel, submittingLabel, children,
 }) {
   const dialogRef = useRef(null)
   const activeRequest = useRef(null)
@@ -84,15 +85,15 @@ export default function LogEntryDialog({
         {deleting ? children : (
           <fieldset className="log-edit-fields" disabled={submitting}>
             <legend className="auth-sr-only">{editor.legend}</legend>
-            {editor.fields.map(({ name, label, type, min }) => {
+            {editor.fields.map(({ name, label, type, min, max, step, inputMode }) => {
               const inputId = headingId + '-' + name
               const errorId = inputId + '-error'
               return (
                 <div className="log-edit-field" key={name}>
                   <label htmlFor={inputId}>{label}</label>
                   <input id={inputId} name={name} type={type} value={draft[name]} onChange={handleChange} required
-                    min={min} step={type === 'number' ? 'any' : undefined}
-                    inputMode={type === 'number' ? 'decimal' : undefined}
+                    min={min} max={max} step={step ?? (type === 'number' ? 'any' : undefined)}
+                    inputMode={inputMode ?? (type === 'number' ? 'decimal' : undefined)}
                     aria-invalid={Boolean(errors[name])} aria-describedby={errors[name] ? errorId : undefined} />
                   {errors[name] && <p id={errorId} className="log-field-error" role="alert">{errors[name]}</p>}
                 </div>
@@ -106,7 +107,9 @@ export default function LogEntryDialog({
           <button type="button" className="log-action" onClick={dismiss} disabled={submitting}>Cancel</button>
           <button type="submit" className={deleting ? 'log-action log-action--danger' : 'log-action log-action--save'}
             disabled={submitting}>
-            {deleting ? (submitting ? 'Deleting…' : 'Confirm Delete') : (submitting ? 'Saving…' : 'Save')}
+            {deleting
+              ? (submitting ? (submittingLabel ?? 'Deleting…') : (submitLabel ?? 'Confirm Delete'))
+              : (submitting ? (submittingLabel ?? 'Saving…') : (submitLabel ?? 'Save'))}
           </button>
         </div>
       </form>

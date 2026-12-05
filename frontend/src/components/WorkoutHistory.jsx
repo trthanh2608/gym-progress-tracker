@@ -1,270 +1,172 @@
-import { useState, useEffect } from 'react'
-import { getWorkoutHistory, updateExerciseSet, deleteExerciseSet } from '../services/api'
+import { useEffect, useRef, useState } from 'react'
+import { getWorkoutHistory } from '../services/api'
+import { normalizeWorkoutHistory } from '../utils/workoutHistory'
+import WorkoutSetDialog from './WorkoutSetDialog'
+
+const SUCCESS_MESSAGES = {
+  add: 'Set added.',
+  edit: 'Set updated.',
+  delete: 'Set deleted.',
+}
 
 function WorkoutHistory({ refreshKey, onSetChanged }) {
+  const headingRef = useRef(null)
   const [workouts, setWorkouts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [localRefreshKey, setLocalRefreshKey] = useState(0)
-
-  // UI state for editing a set
-  const [editingId, setEditingId] = useState(null)
-  const [editWeight, setEditWeight] = useState('')
-  const [editReps, setEditReps] = useState('')
-  const [actionLoading, setActionLoading] = useState(false)
+  const [action, setAction] = useState(null)
+  const [notice, setNotice] = useState('')
 
   useEffect(() => {
-    let ignore = false
+    const controller = new AbortController()
 
     async function loadHistory() {
       try {
-        const data = await getWorkoutHistory()
-        if (ignore) return
-
-        const normalized = (data || []).map((item, index) => {
-          const exerciseName =
-            item.exerciseName ||
-            item.exercise?.name ||
-            item.workoutLog?.exercise?.name ||
-            'Unknown Exercise'
-
-          const workoutDate =
-            item.workoutDate ||
-            item.workoutLog?.workoutDate ||
-            'N/A'
-
-          const weight =
-            item.weight !== undefined && item.weight !== null
-              ? item.weight
-              : item.exerciseSet?.weight ?? 0
-
-          const reps =
-            item.reps !== undefined && item.reps !== null
-              ? item.reps
-              : item.exerciseSet?.reps ?? 0
-
-          // Extract exerciseSetId for edit/delete
-          const exerciseSetId =
-            item.exerciseSetId ??
-            item.exerciseSet?.id ??
-            (item.id != null && item.workoutLog != null ? item.id : null)
-
-          const setNumber =
-            item.setNumber ??
-            item.exerciseSet?.setNumber ??
-            1
-
-          return {
-            id: item.id || `workout-${index}`,
-            exerciseId: item.exercise?.id ?? item.workoutLog?.exercise?.id,
-            exerciseName,
-            workoutDate,
-            weight,
-            reps,
-            exerciseSetId,
-            setNumber,
-          }
-        })
-
-        setWorkouts(normalized)
+        const data = await getWorkoutHistory({ signal: controller.signal })
+        if (controller.signal.aborted) return
+        setWorkouts(normalizeWorkoutHistory(data))
         setError(null)
       } catch (err) {
-        if (!ignore) {
-          setError(err.message || 'Failed to load workout history.')
+        if (!controller.signal.aborted && err.name !== 'AbortError') {
+          setError(err instanceof TypeError
+            ? 'Cannot reach the server. Check your connection and try again.'
+            : err.message || 'Failed to load workout history.')
         }
       } finally {
-        if (!ignore) {
+        if (!controller.signal.aborted) {
           setLoading(false)
         }
       }
     }
 
     loadHistory()
-
-    return () => {
-      ignore = true
-    }
+    return () => controller.abort()
   }, [refreshKey, localRefreshKey])
 
-  const handleEditStart = (workout) => {
-    setEditingId(workout.exerciseSetId)
-    setEditWeight(workout.weight !== undefined && workout.weight !== null ? workout.weight : '')
-    setEditReps(workout.reps !== undefined && workout.reps !== null ? workout.reps : '')
+  function openDialog(mode, workout, set, opener) {
+    setNotice('')
+    setAction({ mode, workout, set, opener })
   }
 
-  const handleEditCancel = () => {
-    setEditingId(null)
-    setEditWeight('')
-    setEditReps('')
+  function dismissDialog() {
+    if (action?.opener?.isConnected) {
+      action.opener.focus()
+    }
+    setAction(null)
   }
 
-  const handleSave = async (workout) => {
-    if (actionLoading) return
-    if (!workout.exerciseSetId) {
-      alert('Cannot update: set ID is missing.')
-      return
-    }
-
-    const weightNum = parseFloat(editWeight)
-    const repsNum = parseInt(editReps, 10)
-
-    if (isNaN(weightNum) || weightNum < 0) {
-      alert('Please enter a valid weight (0 or greater).')
-      return
-    }
-
-    if (isNaN(repsNum) || repsNum <= 0) {
-      alert('Please enter a valid number of reps (greater than 0).')
-      return
-    }
-
-    setActionLoading(true)
-    try {
-      const payload = {
-        weight: weightNum,
-        reps: repsNum,
-        setNumber: workout.setNumber ?? 1,
-      }
-      await updateExerciseSet(workout.exerciseSetId, payload)
-      handleEditCancel()
-      setLocalRefreshKey((prev) => prev + 1)
-      onSetChanged?.(workout.exerciseId)
-    } catch (e) {
-      if (e.name !== 'AbortError') alert('Failed to save changes: ' + (e.message || e))
-    } finally {
-      setActionLoading(false)
-    }
-  }
-
-  const handleDelete = async (workout) => {
-    if (actionLoading) return
-    if (!workout.exerciseSetId) {
-      alert('Cannot delete: set ID is missing.')
-      return
-    }
-
-    if (!window.confirm('Delete this set?')) {
-      return
-    }
-
-    setActionLoading(true)
-    try {
-      await deleteExerciseSet(workout.exerciseSetId)
-      if (editingId === workout.exerciseSetId) {
-        handleEditCancel()
-      }
-      setLocalRefreshKey((prev) => prev + 1)
-      onSetChanged?.(workout.exerciseId)
-    } catch (e) {
-      if (e.name !== 'AbortError') alert('Failed to delete: ' + (e.message || e))
-    } finally {
-      setActionLoading(false)
-    }
+  function finishMutation() {
+    const completed = action
+    setAction(null)
+    setNotice(SUCCESS_MESSAGES[completed.mode] ?? 'Workout updated.')
+    setLocalRefreshKey((prev) => prev + 1)
+    onSetChanged?.(completed.workout.exerciseId)
+    headingRef.current?.focus()
   }
 
   return (
     <section className="workout-history-section">
-      <h2>Workout History</h2>
+      <h2 ref={headingRef} tabIndex={-1}>Workout History</h2>
 
-      {loading && <p className="status-message">Loading workout history...</p>}
-
-      {error && <p className="error-message">Error: {error}</p>}
+      {notice && <p className="success-message" role="status">{notice}</p>}
+      {loading && <p className="status-message" role="status">Loading workout history...</p>}
+      {error && <p className="error-message" role="alert">Error: {error}</p>}
 
       {!loading && !error && (
         workouts.length === 0 ? (
           <p className="status-message">No workouts logged yet.</p>
         ) : (
           <ul className="workout-history-list">
-            {workouts.map((workout, index) => (
-              <li
-                key={workout.exerciseSetId ? `set-${workout.exerciseSetId}` : `workout-${workout.id}-${index}`}
-                className="workout-history-item"
-              >
-                <div className="workout-item-header">
-                  <span className="workout-item-name">{workout.exerciseName}</span>
-                  <span className="workout-item-date">{workout.workoutDate}</span>
-                </div>
-
-                {editingId !== null && editingId === workout.exerciseSetId ? (
-                  <div className="workout-item-stats workout-edit-form">
-                    <input
-                      type="number"
-                      className="workout-edit-input"
-                      value={editWeight}
-                      min="0"
-                      step="0.5"
-                      onChange={(e) => setEditWeight(e.target.value)}
-                      disabled={actionLoading}
-                      aria-label="Weight in kg"
-                    />
-                    <span className="workout-unit">kg</span>
-
-                    <input
-                      type="number"
-                      className="workout-edit-input"
-                      value={editReps}
-                      min="1"
-                      onChange={(e) => setEditReps(e.target.value)}
-                      disabled={actionLoading}
-                      aria-label="Reps"
-                    />
-                    <span className="workout-unit">reps</span>
-
-                    <div className="workout-actions">
-                      <button
-                        type="button"
-                        className="workout-btn"
-                        onClick={() => handleSave(workout)}
-                        disabled={actionLoading}
-                      >
-                        {actionLoading ? 'Saving...' : 'Save'}
-                      </button>
-                      <button
-                        type="button"
-                        className="workout-btn"
-                        onClick={handleEditCancel}
-                        disabled={actionLoading}
-                      >
-                        Cancel
-                      </button>
+            {workouts.map((workout, index) => {
+              const workoutLabel = `${workout.exerciseName} on ${workout.workoutDate}`
+              const canAddSet = Number.isInteger(Number(workout.id)) && Number(workout.id) > 0
+              return (
+                <li
+                  key={`workout-${workout.id}-${index}`}
+                  className="workout-history-item"
+                >
+                  <div className="workout-item-header">
+                    <div className="workout-item-heading">
+                      <span className="workout-item-name">{workout.exerciseName}</span>
+                      <span className="workout-item-date">{workout.workoutDate}</span>
                     </div>
-                  </div>
-                ) : (
-                  <div className="workout-item-stats">
-                    <span className="workout-stat-badge">
-                      <strong>{workout.weight}</strong> kg
-                    </span>
-                    <span className="workout-stat-badge">
-                      <strong>{workout.reps}</strong> reps
-                    </span>
-
-                    {workout.exerciseSetId ? (
-                      <span className="workout-stat-badge">
-                        <button
-                          type="button"
-                          onClick={() => handleEditStart(workout)}
-                          disabled={actionLoading}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(workout)}
-                          disabled={actionLoading}
-                          style={{ marginLeft: '4px' }}
-                        >
-                          Delete
-                        </button>
-                      </span>
-                    ) : (
-                      <span className="workout-no-id">(no set ID – cannot edit/delete)</span>
+                    {canAddSet && (
+                      <button
+                        type="button"
+                        className="log-action"
+                        aria-label={`Add set to ${workoutLabel}`}
+                        onClick={(event) => openDialog('add', workout, null, event.currentTarget)}
+                      >
+                        Add Set
+                      </button>
                     )}
                   </div>
-                )}
-              </li>
-            ))}
+
+                  {workout.sets.length === 0 ? (
+                    <p className="workout-empty-sets">No sets recorded yet.</p>
+                  ) : (
+                    <ul className="workout-set-list">
+                      {workout.sets.map((set, setIdx) => {
+                        const setLabel = `Set ${set.setNumber} of ${workoutLabel}`
+                        return (
+                          <li
+                            key={set.id != null ? `set-${set.id}` : `workout-${workout.id}-set-${setIdx}`}
+                            className="workout-set-row"
+                          >
+                            <div className="workout-set-metrics">
+                              <span className="workout-set-number">Set {set.setNumber}</span>
+                              <span className="workout-stat-badge">
+                                <strong>{set.weight}</strong> kg
+                              </span>
+                              <span className="workout-stat-badge">
+                                <strong>{set.reps}</strong> reps
+                              </span>
+                            </div>
+
+                            {set.id != null ? (
+                              <div className="log-entry-actions">
+                                <button
+                                  type="button"
+                                  className="log-action"
+                                  aria-label={`Edit ${setLabel}`}
+                                  onClick={(event) => openDialog('edit', workout, set, event.currentTarget)}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="log-action log-action--danger"
+                                  aria-label={`Delete ${setLabel}`}
+                                  onClick={(event) => openDialog('delete', workout, set, event.currentTarget)}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="workout-no-id">(set ID unavailable)</span>
+                            )}
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         )
+      )}
+
+      {action && (
+        <WorkoutSetDialog
+          workout={action.workout}
+          set={action.set}
+          mode={action.mode}
+          isLastSet={action.mode === 'delete' && action.workout.sets.length === 1}
+          onDismiss={dismissDialog}
+          onSuccess={finishMutation}
+        />
       )}
 
       <style>{`
@@ -285,7 +187,7 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
           padding: 0;
           margin: 0;
           display: grid;
-          grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+          grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
           gap: 16px;
         }
 
@@ -298,6 +200,7 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
           flex-direction: column;
           gap: 12px;
           box-shadow: var(--shadow);
+          overflow-wrap: anywhere;
           transition: border-color 0.2s ease, transform 0.2s ease;
         }
 
@@ -308,9 +211,17 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
 
         .workout-item-header {
           display: flex;
+          flex-wrap: wrap;
           justify-content: space-between;
-          align-items: baseline;
+          align-items: flex-start;
           gap: 8px;
+        }
+
+        .workout-item-heading {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          min-width: 0;
         }
 
         .workout-item-name {
@@ -325,11 +236,44 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
           white-space: nowrap;
         }
 
-        .workout-item-stats {
+        .workout-empty-sets {
+          margin: 0;
+          font-size: 14px;
+          color: var(--text);
+          font-style: italic;
+        }
+
+        .workout-set-list {
+          list-style: none;
+          padding: 0;
+          margin: 0;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+
+        .workout-set-row {
           display: flex;
           flex-wrap: wrap;
           align-items: center;
-          gap: 10px;
+          justify-content: space-between;
+          gap: 8px;
+          padding-top: 8px;
+          border-top: 1px solid var(--border);
+        }
+
+        .workout-set-metrics {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 8px;
+        }
+
+        .workout-set-number {
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--text);
+          min-width: 42px;
         }
 
         .workout-stat-badge {
@@ -341,24 +285,7 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
           padding: 4px 10px;
           display: inline-flex;
           align-items: center;
-        }
-
-        .workout-stat-badge button {
-          margin-left: 6px;
-          background: none;
-          border: none;
-          color: var(--accent);
-          cursor: pointer;
-          font-size: 13px;
-        }
-
-        .workout-stat-badge button:hover {
-          text-decoration: underline;
-        }
-
-        .workout-stat-badge button:disabled {
-          cursor: not-allowed;
-          opacity: 0.5;
+          gap: 4px;
         }
 
         .workout-stat-badge strong {
@@ -366,65 +293,15 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
           font-weight: 600;
         }
 
-        .workout-edit-form {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: 8px;
-        }
-
-        .workout-edit-input {
-          width: 58px;
-          padding: 3px 6px;
-          font-size: 13px;
-          border: 1px solid var(--border);
-          border-radius: 4px;
-          background: var(--bg);
-          color: var(--text-h);
-        }
-
-        .workout-edit-input:focus {
-          outline: none;
-          border-color: var(--accent);
-        }
-
-        .workout-unit {
-          font-size: 13px;
-          color: var(--text);
-        }
-
-        .workout-actions {
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          margin-left: auto;
-        }
-
-        .workout-btn {
-          background: none;
-          border: 1px solid var(--border);
-          border-radius: 4px;
-          color: var(--accent);
-          cursor: pointer;
-          font-size: 12px;
-          padding: 2px 8px;
-          transition: background-color 0.15s ease, border-color 0.15s ease;
-        }
-
-        .workout-btn:hover:not(:disabled) {
-          background-color: var(--accent-bg, rgba(59, 130, 246, 0.1));
-          border-color: var(--accent);
-        }
-
-        .workout-btn:disabled {
-          cursor: not-allowed;
-          opacity: 0.5;
-        }
-
         .workout-no-id {
           color: #888;
           font-size: 12px;
-          margin-left: 8px;
+        }
+
+        .log-dialog-note {
+          margin: 0;
+          font-size: 0.875rem;
+          color: var(--text);
         }
       `}</style>
     </section>

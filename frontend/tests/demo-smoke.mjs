@@ -39,6 +39,10 @@ async function scenario() {
     field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
   }
   const password = 'Only-Synthetic-Demo!35'
+  async function csrfHeader() {
+    const token = await api('/auth/csrf')
+    return { [token.headerName]: token.token }
+  }
   async function register(username) {
     click('Create an account')
     await waitFor('registration form', () => document.getElementById('register-username'))
@@ -80,9 +84,24 @@ async function scenario() {
   const csrf = await api('/auth/csrf')
   check(typeof csrf.headerName === 'string' && csrf.token.length > 0, 'Missing CSRF information')
   await waitFor('seeded exercise options', () => document.querySelector('#exercise')?.options.length === 10)
+
+  // Reject fractional reps in both UI and direct API without truncating to 2.
   fill('exercise', String(squat.id))
   fill('workoutDate', '2026-01-15')
   fill('weight', '23.5')
+  fill('reps', '2.5')
+  click('Submit Workout')
+  await waitFor('fractional reps validation on WorkoutForm', () =>
+    document.getElementById('reps-error')?.textContent.includes('whole number'))
+  check((await api('/workout-logs')).length === 0, 'Fractional reps should not submit a workout')
+  const badCreate = await fetch('/api/workout-logs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(await csrfHeader()) },
+    body: JSON.stringify({ exerciseId: squat.id, workoutDate: '2026-01-15', weight: 23.5, reps: 2.5 }),
+  })
+  check(badCreate.status === 400, 'Direct fractional reps workout POST must return 400')
+
+  // Create WorkoutLog with valid decimal weight + integer reps.
   fill('reps', '8')
   click('Submit Workout')
   await waitFor('workout history and dashboard', () =>
@@ -90,9 +109,66 @@ async function scenario() {
     document.querySelector('.workout-history-item')?.textContent.includes('23.5') && totalWorkouts() === '1')
 
   const workouts = await api('/workout-logs')
-  const sets = await api('/exercise-sets')
+  let sets = await api('/exercise-sets')
   check(workouts.length === 1 && sets.length === 1, 'Expected one workout and one initial set')
   check(sets[0].weight === 23.5 && sets[0].reps === 8 && sets[0].setNumber === 1, 'Initial set values changed')
+
+  // Add a 2nd set to the existing workout via the UI dialog.
+  document.querySelector('.workout-item-header button').click()
+  await waitFor('add set dialog', () => document.querySelector('.workout-set-dialog input[name="weight"]'))
+  fill(document.querySelector('.workout-set-dialog input[name="weight"]').id, '25.5')
+  fill(document.querySelector('.workout-set-dialog input[name="reps"]').id, '6')
+  document.querySelector('.workout-set-dialog .log-action--save').click()
+  await waitFor('2nd set visible in history', () =>
+    document.querySelectorAll('.workout-set-row').length === 2 &&
+    document.querySelector('.workout-history-section')?.textContent.includes('25.5'))
+
+  // Reject fractional reps during edit, then save valid edit.
+  document.querySelectorAll('.workout-set-row')[1].querySelector('button').click()
+  await waitFor('edit set dialog', () => document.querySelector('.workout-set-dialog input[name="reps"]'))
+  fill(document.querySelector('.workout-set-dialog input[name="reps"]').id, '2.5')
+  document.querySelector('.workout-set-dialog .log-action--save').click()
+  await waitFor('fractional reps validation in edit dialog', () =>
+    document.querySelector('.workout-set-dialog .log-field-error')?.textContent.includes('whole number'))
+  fill(document.querySelector('.workout-set-dialog input[name="weight"]').id, '27.5')
+  fill(document.querySelector('.workout-set-dialog input[name="reps"]').id, '5')
+  document.querySelector('.workout-set-dialog .log-action--save').click()
+  await waitFor('edited set weight in history', () =>
+    document.querySelector('.workout-history-section')?.textContent.includes('27.5'))
+
+  // Direct API fractional reps on /api/exercise-sets must also return 400.
+  const badSetAdd = await fetch('/api/exercise-sets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(await csrfHeader()) },
+    body: JSON.stringify({ workoutLogId: workouts[0].id, weight: 20.5, reps: 2.5 }),
+  })
+  check(badSetAdd.status === 400, 'Direct fractional reps POST /api/exercise-sets must return 400')
+
+  // Delete sets until workout is empty -> Workout History keeps showing it & Dashboard stays at 1.
+  for (let remaining = 2; remaining >= 1; remaining--) {
+    document.querySelectorAll('.workout-set-row')[0].querySelectorAll('button')[1].click()
+    await waitFor('delete confirmation dialog', () => document.querySelector('.workout-set-dialog .log-action--danger'))
+    document.querySelector('.workout-set-dialog .log-action--danger').click()
+    await waitFor('set removed', () => document.querySelectorAll('.workout-set-row').length === remaining - 1)
+  }
+  await waitFor('empty workout state', () =>
+    document.querySelectorAll('.workout-history-item').length === 1 &&
+    document.querySelector('.workout-history-section')?.textContent.includes('No sets recorded yet.') &&
+    totalWorkouts() === '1')
+
+  // Add a new set to the empty workout.
+  document.querySelector('.workout-item-header button').click()
+  await waitFor('add set to empty workout', () => document.querySelector('.workout-set-dialog input[name="weight"]'))
+  fill(document.querySelector('.workout-set-dialog input[name="weight"]').id, '30.5')
+  fill(document.querySelector('.workout-set-dialog input[name="reps"]').id, '10')
+  document.querySelector('.workout-set-dialog .log-action--save').click()
+  await waitFor('new set on empty workout', () =>
+    document.querySelectorAll('.workout-set-row').length === 1 &&
+    document.querySelector('.workout-history-section')?.textContent.includes('30.5'))
+
+  sets = await api('/exercise-sets')
+  check(sets.length === 1 && sets[0].weight === 30.5 && sets[0].reps === 10 && sets[0].setNumber === 1,
+    'Unexpected set after re-adding to empty workout')
   check((await api('/exercises/' + squat.id + '/progress')).length === 1, 'Owner did not see progress')
   await signOut()
 
@@ -106,6 +182,12 @@ async function scenario() {
   }
   await api('/workout-logs/' + workouts[0].id, 404)
   await api('/exercise-sets/' + sets[0].id, 404)
+  const foreignAdd = await fetch('/api/exercise-sets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(await csrfHeader()) },
+    body: JSON.stringify({ workoutLogId: workouts[0].id, weight: 99.5, reps: 5 }),
+  })
+  check(foreignAdd.status === 404, 'Account B must get 404 when adding set to Account A workout')
 }
 
 assert.ok(chrome, 'Install Chrome or set CHROME_BIN for the fullstack smoke test')
