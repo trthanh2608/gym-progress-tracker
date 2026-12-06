@@ -10,7 +10,7 @@ const ranges = [
   { label: 'All Time', days: null },
 ]
 
-export default function ExerciseProgressChart({ exercise, refreshKey, onClose }) {
+export default function ExerciseProgressChart({ exercise, onClose }) {
   const headingId = useId()
   const [days, setDays] = useState(null)
 
@@ -31,7 +31,7 @@ export default function ExerciseProgressChart({ exercise, refreshKey, onClose })
           </button>
         ))}
       </div>
-      <ProgressData key={exercise.id + ':' + refreshKey} exerciseId={exercise.id} days={days} />
+      <ProgressData key={exercise.id} exerciseId={exercise.id} days={days} />
     </section>
   )
 }

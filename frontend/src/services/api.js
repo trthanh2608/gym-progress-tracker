@@ -184,8 +184,8 @@ export async function logout() {
   // Do not parse the empty 204 response or cache the old session's CSRF token.
 }
 
-export async function getExercises() {
-  const response = await apiFetch(`${API_BASE_URL}/exercises`)
+export async function getExercises({ signal } = {}) {
+  const response = await apiFetch(`${API_BASE_URL}/exercises`, { signal, cache: 'no-store' })
 
   if (!response.ok) {
     throw new Error(
@@ -407,7 +407,7 @@ export async function deleteNutritionLog(id, { signal } = {}) {
 // Fetch progress points for a specific exercise
 export async function getExerciseProgress(exerciseId, { signal } = {}) {
   const request = privateRequest(signal)
-  const response = await request.fetch(`/exercises/${exerciseId}/progress`)
+  const response = await request.fetch(`/exercises/${encodeURIComponent(exerciseId)}/progress`)
 
   if (!response.ok) {
     throw new Error(`Failed to fetch exercise progress: ${response.status} ${response.statusText}`)

@@ -72,6 +72,19 @@ async function scenario() {
     const card = [...document.querySelectorAll('.dashboard-card')].find(item => item.querySelector('h3')?.textContent === 'Total Workouts')
     return card?.querySelector('.dashboard-value')?.textContent
   }
+  async function nav(sectionId, selector) {
+    const link = document.querySelector(`.app-nav a[data-section="${sectionId}"]`)
+    check(link, 'Missing nav link: ' + sectionId)
+    link.click()
+    await waitFor(sectionId + ' section', () => document.querySelector(selector))
+  }
+  async function expectTotalWorkouts(expected, returnToWorkouts = true) {
+    await nav('overview', '.dashboard-card')
+    await waitFor('overview total workouts ' + expected, () => totalWorkouts() === expected)
+    if (returnToWorkouts) {
+      await nav('workouts', '.workout-form')
+    }
+  }
 
   await waitFor('guest React login', () => document.getElementById('login-title'))
   const catalog = await api('/exercises')
@@ -83,6 +96,8 @@ async function scenario() {
   await signIn('DemoFixtureA')
   const csrf = await api('/auth/csrf')
   check(typeof csrf.headerName === 'string' && csrf.token.length > 0, 'Missing CSRF information')
+  check(document.querySelectorAll('.app-nav a').length === 5, 'Expected 5 primary navigation sections')
+  await expectTotalWorkouts('0')
   await waitFor('seeded exercise options', () => document.querySelector('#exercise')?.options.length === 10)
 
   // Reject fractional reps in both UI and direct API without truncating to 2.
@@ -104,9 +119,10 @@ async function scenario() {
   // Create WorkoutLog with valid decimal weight + integer reps.
   fill('reps', '8')
   click('Submit Workout')
-  await waitFor('workout history and dashboard', () =>
+  await waitFor('workout history updated', () =>
     document.querySelector('.workout-history-item')?.textContent.includes('Barbell Back Squat') &&
-    document.querySelector('.workout-history-item')?.textContent.includes('23.5') && totalWorkouts() === '1')
+    document.querySelector('.workout-history-item')?.textContent.includes('23.5'))
+  await expectTotalWorkouts('1')
 
   let workouts = await api('/workout-logs')
   let sets = await api('/exercise-sets')
@@ -155,8 +171,8 @@ async function scenario() {
   }
   await waitFor('empty workout state', () =>
     document.querySelectorAll('.workout-history-item').length === 1 &&
-    document.querySelector('.workout-history-section')?.textContent.includes('No sets recorded yet.') &&
-    totalWorkouts() === '1')
+    document.querySelector('.workout-history-section')?.textContent.includes('No sets recorded yet.'))
+  await expectTotalWorkouts('1')
 
   // Verify Delete Workout appears on empty workout, Cancel preserves it, then test re-adding a set and deleting the empty workout.
   const findDeleteWorkoutButton = () => [...document.querySelectorAll('.workout-item-header button')]
@@ -166,8 +182,8 @@ async function scenario() {
   await waitFor('delete workout confirmation dialog', () => document.querySelector('.workout-delete-dialog'))
   document.querySelector('.workout-delete-dialog .log-action').click()
   await waitFor('delete workout dialog cancelled', () => !document.querySelector('.workout-delete-dialog'))
-  check(document.querySelectorAll('.workout-history-item').length === 1 && totalWorkouts() === '1',
-    'Cancelling Delete Workout removed the workout')
+  check(document.querySelectorAll('.workout-history-item').length === 1, 'Cancelling Delete Workout removed the workout')
+  await expectTotalWorkouts('1')
   check((await api('/workout-logs')).length === 1, 'Workout was deleted after Cancel')
 
   // Add a new set to the empty workout.
@@ -188,10 +204,10 @@ async function scenario() {
   findDeleteWorkoutButton().click()
   await waitFor('delete workout confirm dialog', () => document.querySelector('.workout-delete-dialog .log-action--danger'))
   document.querySelector('.workout-delete-dialog .log-action--danger').click()
-  await waitFor('deleted empty workout removed from history and dashboard', () =>
+  await waitFor('deleted empty workout removed from history', () =>
     document.querySelectorAll('.workout-history-item').length === 0 &&
-    document.querySelector('.workout-history-section')?.textContent.includes('No workouts logged yet') &&
-    totalWorkouts() === '0')
+    document.querySelector('.workout-history-section')?.textContent.includes('No workouts logged yet'))
+  await expectTotalWorkouts('0')
   check((await api('/workout-logs')).length === 0, 'Workout still exists in /api/workout-logs after deletion')
   check((await api('/workout-logs/history')).length === 0, 'Workout still exists in /api/workout-logs/history after deletion')
 
@@ -202,7 +218,13 @@ async function scenario() {
   fill('reps', '10')
   click('Submit Workout')
   await waitFor('re-created workout for ownership checks', () =>
-    document.querySelectorAll('.workout-set-row').length === 1 && totalWorkouts() === '1')
+    document.querySelectorAll('.workout-set-row').length === 1)
+  await expectTotalWorkouts('1', false)
+  await nav('progress', '.exercise-item .progress-button')
+  const squatCard = [...document.querySelectorAll('.exercise-item')]
+    .find(item => item.querySelector('.exercise-name')?.textContent === 'Barbell Back Squat')
+  squatCard.querySelector('.progress-button').click()
+  await waitFor('progress chart point on progress section', () => document.querySelector('.exercise-progress__point'))
 
   workouts = await api('/workout-logs')
   sets = await api('/exercise-sets')
@@ -213,9 +235,9 @@ async function scenario() {
 
   await register('DemoFixtureB')
   await signIn('DemoFixtureB')
-  await waitFor('empty history and dashboard on B', () =>
-    document.querySelector('.workout-history-section')?.textContent.includes('No workouts logged yet') &&
-    totalWorkouts() === '0')
+  await expectTotalWorkouts('0')
+  await waitFor('empty history on B', () =>
+    document.querySelector('.workout-history-section')?.textContent.includes('No workouts logged yet'))
   for (const path of ['/workout-logs', '/workout-logs/history', '/exercise-sets', '/exercises/' + squat.id + '/progress']) {
     check((await api(path)).length === 0, 'Other account received private records from ' + path)
   }
@@ -311,6 +333,28 @@ try {
   assert.ok(ready, 'The React login did not load at the Vite origin')
   const outcome = await call('Runtime.evaluate', { expression: '(' + scenario.toString() + ')()', awaitPromise: true })
   assert.ok(!outcome.exceptionDetails, outcome.exceptionDetails?.exception?.description)
+
+  // Verify genuine keyboard Enter activation on focused primary navigation links in Chrome.
+  const focused = await call('Runtime.evaluate', {
+    expression: '(() => { const el = document.querySelector(\'.app-nav a[data-section="nutrition"]\'); el?.focus(); return document.activeElement === el; })()',
+  })
+  assert.equal(focused?.result?.value, true, 'Primary nav link could not receive keyboard focus')
+  await call('Input.dispatchKeyEvent', {
+    type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
+  })
+  await call('Input.dispatchKeyEvent', {
+    type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13,
+  })
+  let keyboardNavigated
+  for (let attempt = 0; attempt < 40 && !keyboardNavigated; attempt++) {
+    const checkNav = await call('Runtime.evaluate', {
+      expression: 'window.location.hash === "#/nutrition" && !!document.querySelector(".nutrition-form-card")',
+    })
+    keyboardNavigated = checkNav?.result?.value
+    if (!keyboardNavigated) await delay(50)
+  }
+  assert.equal(keyboardNavigated, true, 'Pressing Enter on focused primary nav link did not navigate to Nutrition')
+
   const { cookies } = await call('Network.getCookies', { urls: [url] })
   const session = cookies.find(cookie => cookie.name === 'JSESSIONID')
   assert.ok(session?.secure && session.httpOnly && session.sameSite === 'Lax', 'Expected Secure, HttpOnly, SameSite=Lax')

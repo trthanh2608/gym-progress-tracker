@@ -1,6 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
-import { getWorkoutHistory } from '../services/api'
-import { normalizeWorkoutHistory } from '../utils/workoutHistory'
+import { useRef, useState } from 'react'
 import WorkoutDeleteDialog from './WorkoutDeleteDialog'
 import WorkoutSetDialog from './WorkoutSetDialog'
 import './WorkoutHistory.css'
@@ -12,40 +10,11 @@ const SUCCESS_MESSAGES = {
   'delete-workout': 'Workout deleted.',
 }
 
-function WorkoutHistory({ refreshKey, onSetChanged, onWorkoutDeleted }) {
+function WorkoutHistory({ collection, onWorkoutDeleted }) {
+  const { records: workouts, loading, error, refresh } = collection
   const headingRef = useRef(null)
-  const [workouts, setWorkouts] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-  const [localRefreshKey, setLocalRefreshKey] = useState(0)
   const [action, setAction] = useState(null)
   const [notice, setNotice] = useState('')
-
-  useEffect(() => {
-    const controller = new AbortController()
-
-    async function loadHistory() {
-      try {
-        const data = await getWorkoutHistory({ signal: controller.signal })
-        if (controller.signal.aborted) return
-        setWorkouts(normalizeWorkoutHistory(data))
-        setError(null)
-      } catch (err) {
-        if (!controller.signal.aborted && err.name !== 'AbortError') {
-          setError(err instanceof TypeError
-            ? 'Cannot reach the server. Check your connection and try again.'
-            : err.message || 'Failed to load workout history.')
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
-      }
-    }
-
-    loadHistory()
-    return () => controller.abort()
-  }, [refreshKey, localRefreshKey])
 
   function openDialog(mode, workout, set, opener) {
     setNotice('')
@@ -63,11 +32,9 @@ function WorkoutHistory({ refreshKey, onSetChanged, onWorkoutDeleted }) {
     const completed = action
     setAction(null)
     setNotice(SUCCESS_MESSAGES[completed.mode] ?? 'Workout updated.')
-    setLocalRefreshKey((prev) => prev + 1)
+    refresh()
     if (completed.mode === 'delete-workout') {
       onWorkoutDeleted?.(completed.workout.exerciseId)
-    } else {
-      onSetChanged?.(completed.workout.exerciseId)
     }
     headingRef.current?.focus()
   }
@@ -78,7 +45,16 @@ function WorkoutHistory({ refreshKey, onSetChanged, onWorkoutDeleted }) {
 
       {notice && <p className="success-message" role="status">{notice}</p>}
       {loading && <p className="status-message" role="status">Loading workout history...</p>}
-      {error && <p className="error-message" role="alert">Error: {error}</p>}
+      {error && (
+        <div className="collection-error-row">
+          <p className="error-message" role="alert">Error: {error}</p>
+          {typeof refresh === 'function' && (
+            <button type="button" className="retry-button" onClick={refresh} disabled={loading}>
+              Retry
+            </button>
+          )}
+        </div>
+      )}
 
       {!loading && !error && (
         workouts.length === 0 ? (

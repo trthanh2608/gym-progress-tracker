@@ -1,16 +1,16 @@
-.dashboard-section { margin-top: 48px; text-align: left; }
-.dashboard-title { font-size: 22px; font-weight: 600; margin: 0 0 16px; color: var(--text-h); }
+.dashboard-section { margin-top: 0; text-align: left; }
+.dashboard-title { font-size: 20px; font-weight: 600; margin: 0 0 16px; color: var(--text-h); }
 .dashboard-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
   gap: 16px;
 }
 .dashboard-card {
-  background: var(--bg);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-sm);
   overflow-wrap: anywhere;
 }
 .dashboard-card h3 { font-size: 15px; margin: 0 0 8px; color: var(--text-h); }

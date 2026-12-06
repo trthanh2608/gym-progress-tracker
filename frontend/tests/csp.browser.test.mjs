@@ -70,8 +70,13 @@ async function cspScenario() {
   }
 
   try {
-    await waitFor(() => document.querySelector('.dashboard-section') && document.querySelector('.workout-set-row'),
-      'authenticated dashboard and workout history')
+    const nav = async (sectionId, readySelector) => {
+      document.querySelector(`.app-nav a[data-section="${sectionId}"]`).click()
+      await waitFor(() => document.querySelector(readySelector), `${sectionId} section`)
+    }
+
+    await waitFor(() => document.querySelector('.dashboard-section'), 'authenticated overview dashboard')
+    await nav('workouts', '.workout-set-row')
 
     // Confirm bundled CSS stylesheet loaded and styled cards properly without inline <style>.
     const formCard = document.querySelector('.workout-form-card')
@@ -94,8 +99,12 @@ async function cspScenario() {
     document.querySelector('.workout-set-dialog .log-action--save').click()
     await waitFor(() => document.querySelectorAll('.workout-set-row').length === 2, '2nd set rendered')
 
+    await nav('progress', '.exercise-item .progress-button')
     document.querySelector('.exercise-item .progress-button').click()
     await waitFor(() => document.querySelector('.exercise-progress__point'), 'progress chart point')
+
+    await nav('nutrition', '.nutrition-form-card')
+    await nav('body-weight', '.body-weight-form-card')
 
     // Yield one frame so any async securitypolicyviolation events flush.
     await new Promise((r) => setTimeout(r, 60))

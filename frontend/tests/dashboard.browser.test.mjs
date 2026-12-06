@@ -110,6 +110,10 @@ async function dashboardScenario(mode) {
   const find = selector => document.querySelector(selector)
   const all = selector => [...document.querySelectorAll(selector)]
   const text = selector => find(selector)?.textContent ?? ''
+  const nav = async (sectionId, readySelector) => {
+    find(`.app-nav a[data-section="${sectionId}"]`).click()
+    await waitFor(() => find(readySelector), `${sectionId} section`)
+  }
   const cards = () => all('.dashboard-card')
   const card = index => cards()[index]?.textContent ?? ''
   const countText = () => text('.dashboard-card .dashboard-value')
@@ -146,7 +150,7 @@ async function dashboardScenario(mode) {
     '#calories': '2199.5', '#protein': '130.5', '#carbs': '0', '#fat': '60.4', '#logDate': '2026-11-22',
   })
 
-  await waitFor(() => find('#exercise option[value="1"]'), 'authenticated tracker')
+  await waitFor(() => find('.dashboard-section'), 'authenticated tracker')
 
   if (empty) {
     await waitFor(() => finishWorkouts && card(0).includes('Loading workouts'), 'workout loading card')
@@ -164,13 +168,14 @@ async function dashboardScenario(mode) {
     sameCounts([2, 1, 1], [0, 0, 1], 'nutrition retry')
 
     expireWorkouts = true
+    await nav('workouts', '#exercise option[value="1"]')
     addWorkout()
     await waitFor(() => find('#login-title') && text('.auth-card').includes('session has expired'), 'expiry from dashboard read')
     check(!find('.dashboard-section'), 'Old dashboard visible after expiry')
     return
   }
 
-  await waitFor(() => countText() === '2' && all('.workout-set-row').length === 5, 'two workouts with five sets')
+  await waitFor(() => countText() === '2', 'two workouts on overview')
   await waitFor(() => card(1).includes('72.35 kg') && card(2).includes('2154.75 kcal'), 'latest dated measurements')
   check(card(1).includes('2026-11-19') && !card(1).includes('92 kg'), 'Legacy weight dates sorted incorrectly')
   check(card(2).includes('123.25 g protein') && card(2).includes('0 g carbs') && card(2).includes('Fat unavailable'),
@@ -184,10 +189,13 @@ async function dashboardScenario(mode) {
   check(cards()[1].getBoundingClientRect().top > cards()[0].getBoundingClientRect().top,
     'Cards should stack at a narrow width')
   check(find('.dashboard-grid').scrollWidth <= find('.dashboard-grid').clientWidth, 'Cards overflow at a narrow width')
+  find('#root').style.width = ''
 
   let previous = counts()
+  await nav('workouts', '#exercise option[value="1"]')
+  await waitFor(() => all('.workout-set-row').length === 5, 'two workouts with five sets')
   addWorkout()
-  await waitFor(() => countText() === '3' && all('.workout-set-row').length === 6, 'new workout and set')
+  await waitFor(() => all('.workout-set-row').length === 6, 'new workout and set')
   sameCounts(previous, [1, 0, 0], 'workout creation')
   previous = counts()
   const newSet = all('.workout-set-row').find(row => row.querySelector('.workout-stat-badge strong')?.textContent === '55')
@@ -197,47 +205,57 @@ async function dashboardScenario(mode) {
   await waitFor(() => all('.workout-set-row').length === 5, 'last set deleted from the new workout')
   check(historyRows().length === 3, 'Deleting the last set removed the empty workout from Workout History')
   check(text('.workout-history-section').includes('No sets recorded yet.'), 'Empty workout state missing')
-  check(countText() === '3', 'Deleting a set changed the workout count')
   sameCounts(previous, [0, 0, 0], 'set deletion')
+  await nav('overview', '.dashboard-card .dashboard-value')
+  check(countText() === '3', 'Deleting a set changed the workout count')
+  sameCounts(previous, [0, 0, 0], 'overview navigation after set deletion')
 
   previous = counts()
+  await nav('body-weight', '.body-weight-form')
   addWeight('73.4', '2026-11-21')
-  await waitFor(() => card(1).includes('73.4 kg') && text('.body-weight-history-list').includes('73.4 kg'),
-    'shared updated weight')
+  await waitFor(() => text('.body-weight-history-list').includes('73.4 kg'), 'shared updated weight in history')
+  await nav('overview', '.dashboard-card')
+  await waitFor(() => card(1).includes('73.4 kg'), 'shared updated weight on dashboard')
   sameCounts(previous, [0, 1, 0], 'body weight creation')
   previous = counts()
+  await nav('nutrition', '.nutrition-form')
   addNutrition()
-  await waitFor(() => card(2).includes('2199.5 kcal') && text('.nutrition-history-list').includes('2199.5 kcal'),
-    'shared updated nutrition')
+  await waitFor(() => text('.nutrition-history-list').includes('2199.5 kcal'), 'shared updated nutrition in history')
+  await nav('overview', '.dashboard-card')
+  await waitFor(() => card(2).includes('2199.5 kcal'), 'shared updated nutrition on dashboard')
   sameCounts(previous, [0, 0, 1], 'nutrition creation')
 
   previous = counts()
   rejectWrites = true
-  for (const [submit, errorSelector] of [
-    [addWorkout, '.workout-form-card .error-message'],
-    [() => addWeight('90', '2026-11-25'), '.body-weight-form-card .error-message'],
-    [addNutrition, '.nutrition-form-card .error-message'],
+  for (const [sectionId, readySelector, submitForm, errorSelector] of [
+    ['workouts', '.workout-form', addWorkout, '.workout-form-card .error-message'],
+    ['body-weight', '.body-weight-form', () => addWeight('90', '2026-11-25'), '.body-weight-form-card .error-message'],
+    ['nutrition', '.nutrition-form', addNutrition, '.nutrition-form-card .error-message'],
   ]) {
-    submit()
+    await nav(sectionId, readySelector)
+    submitForm()
     await waitFor(() => find(errorSelector), 'failed save feedback')
   }
+  await nav('overview', '.dashboard-card')
   sameCounts(previous, [0, 0, 0], 'rejected saves')
   check(countText() === '3' && card(1).includes('73.4 kg') && card(2).includes('2199.5 kcal'),
     'Rejected save changed a summary')
 
   rejectWrites = false
   holdWeights = true
+  await nav('body-weight', '.body-weight-form')
   addWeight('74.1', '2026-11-24')
   await waitFor(() => delayedWeights.length === 1, 'older weight read in flight')
   addWeight('75.2', '2026-11-25')
   await waitFor(() => delayedWeights.length === 2, 'newer weight read in flight')
   check(delayedWeights[0].signal.aborted, 'Refreshing should cancel the previous read')
   delayedWeights[1].finish()
-  await waitFor(() => card(1).includes('75.2 kg'), 'latest weight response')
+  await waitFor(() => text('.body-weight-history-list').includes('75.2 kg'), 'latest weight response')
   delayedWeights[0].finish()
   await new Promise(resolve => setTimeout(resolve, 50))
-  check(card(1).includes('75.2 kg'), 'Older weight response overwrote the summary')
   check(text('.body-weight-history-list').includes('75.2 kg'), 'Older weight response overwrote history')
+  await nav('overview', '.dashboard-card')
+  check(card(1).includes('75.2 kg'), 'Older weight response overwrote the summary')
   sameCounts(previous, [0, 2, 0], 'overlapping weight saves')
 }
 

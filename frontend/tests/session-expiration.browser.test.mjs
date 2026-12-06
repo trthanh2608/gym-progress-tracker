@@ -119,6 +119,10 @@ async function sessionScenario(mode) {
       if (fault === 'expiry') return hold('create-workout', {}, options.signal)
       return json({}, 201)
     }
+    if (path === '/api/exercise-sets' && method === 'POST') {
+      if (fault === 'expiry') return hold('create-set', {}, options.signal)
+      return json({}, 201)
+    }
     throw new Error('Unexpected mocked API call: ' + method + ' ' + path)
   }
 
@@ -142,21 +146,34 @@ async function sessionScenario(mode) {
     change('#reps', '7')
     find('.workout-form').requestSubmit()
   }
+  const nav = async (sectionId, readySelector) => {
+    await waitFor(() => find(`.app-nav a[data-section="${sectionId}"]`), `${sectionId} nav link`)
+    find(`.app-nav a[data-section="${sectionId}"]`).click()
+    await waitFor(() => find(readySelector), `${sectionId} section`)
+  }
   const openChart = index => all('.exercise-item .progress-button')[index].click()
   const assertNoTracker = () => {
-    for (const selector of ['.header-account', '.workout-form', '.dashboard-section',
+    for (const selector of ['.app-nav', '.header-account', '.workout-form', '.dashboard-section',
       '.workout-history-section', '.body-weight-history-section', '.nutrition-history-section',
       '.exercise-progress']) {
       check(!find(selector), selector + ' remains visible after leaving the tracker')
     }
   }
   async function seeAccount(records) {
-    await waitFor(() => isSignedIn(records.user.username) &&
-      text('.workout-history-section').includes(records.user.username + ' workout') &&
-      text('.body-weight-history-section').includes(records.weight + ' kg') &&
-      text('.nutrition-history-section').includes(records.calories + ' kcal') &&
-      text('.dashboard-section').includes(records.calories + ' kcal'), records.user.username + ' tracker data')
-    await waitFor(() => find('#exercise option[value="1"]') && all('.exercise-item').length === 2, 'exercise selectors')
+    await waitFor(() => isSignedIn(records.user.username), records.user.username + ' signed in')
+    await nav('overview', '.dashboard-section')
+    await waitFor(() => text('.dashboard-section').includes(records.calories + ' kcal'), records.user.username + ' overview dashboard')
+    await nav('workouts', '#exercise option[value="1"]')
+    await waitFor(() => text('.workout-history-section').includes(records.user.username + ' workout'),
+      records.user.username + ' workout history')
+    await nav('body-weight', '.body-weight-history-section')
+    await waitFor(() => text('.body-weight-history-section').includes(records.weight + ' kg'),
+      records.user.username + ' body weight history')
+    await nav('nutrition', '.nutrition-history-section')
+    await waitFor(() => text('.nutrition-history-section').includes(records.calories + ' kcal'),
+      records.user.username + ' nutrition history')
+    await nav('progress', '.exercise-item')
+    await waitFor(() => all('.exercise-item').length === 2, 'exercise selectors')
   }
   const showChart = async records => {
     openChart(0)
@@ -238,13 +255,18 @@ async function sessionScenario(mode) {
     fault = 'network-progress'
     openChart(1)
     await waitFor(() => text('.exercise-progress [role="alert"]').includes('Offline fetching progress'), 'chart network error')
-    check(isSignedIn('alice') && find('.dashboard-section'), 'Temporary network failure dismissed the tracker')
+    check(isSignedIn('alice') && find('.exercises-section'), 'Temporary network failure dismissed the tracker')
     fault = null
     await showChart(accounts.alice)
 
+    await nav('workouts', '.workout-item-header button')
     fault = 'expiry'
-    openChart(1)
     submitWorkout()
+    find('.workout-item-header button').click()
+    await waitFor(() => find('.workout-set-dialog input[name="weight"]'), 'add set dialog for concurrent expiry')
+    change('.workout-set-dialog input[name="weight"]', '60')
+    change('.workout-set-dialog input[name="reps"]', '6')
+    find('.workout-set-dialog .log-action--save').click()
     await waitFor(() => held.length === 2, 'two concurrent private API requests')
     account = null
     held.forEach(request => request.finish(401))
@@ -275,9 +297,11 @@ async function sessionScenario(mode) {
     return
   }
 
+  await nav('workouts', '#exercise option[value="1"]')
   fault = 'hold-old'
-  openChart(1)
   submitWorkout()
+  await nav('progress', '.exercise-item')
+  openChart(1)
   await waitFor(() => ['history', 'workouts', 'progress'].every(kind => held.some(request => request.kind === kind)),
     'old account requests held in flight')
   find('.logout-button').click()
@@ -286,21 +310,26 @@ async function sessionScenario(mode) {
   check(held.every(request => request.signal.aborted), 'Logout did not cancel every previous request')
   assertNoTracker()
 
+  check(window.location.hash === '', 'Explicit logout did not clear section hash')
   held.find(request => request.kind === 'progress').finish()
   await new Promise(resolve => setTimeout(resolve, 30))
   assertNoTracker()
   signIn('bob')
-  await seeAccount(accounts.bob)
+  await waitFor(() => isSignedIn('bob') && find('.dashboard-section'), 'bob starts at overview after explicit logout')
+  check(window.location.hash === '' || window.location.hash === '#/overview',
+    'New account did not start on Overview after explicit logout')
   check(!find('.exercise-progress'), 'New account inherited the old chart selection')
-  await showChart(accounts.bob)
   held.find(request => request.kind === 'workouts').finish()
   held.find(request => request.kind === 'history').finish(401)
   await new Promise(resolve => setTimeout(resolve, 30))
 
   check(isSignedIn('bob') && !document.body.textContent.includes(expiryMessage), 'Old 401 expired the new account')
+  check(text('.dashboard-card .dashboard-value') === '1', 'Old workout count replaced the new account count')
+  await nav('workouts', '.workout-history-section')
   check(text('.workout-history-section').includes('bob workout') && !document.body.textContent.includes('alice workout'),
     'Old response overwrote the new history')
-  check(text('.dashboard-card .dashboard-value') === '1', 'Old workout count replaced the new account count')
+  await nav('progress', '.exercise-item')
+  await showChart(accounts.bob)
   check(find('.exercise-progress__point').ariaLabel.includes('48.5 kg'), 'New account chart was replaced')
 }
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import AppShell from './components/AppShell'
 import Header from './components/Header'
-import DashboardCard from './components/DashboardCard'
 import WorkoutForm from './components/WorkoutForm'
 import WorkoutHistory from './components/WorkoutHistory'
 import BodyWeightForm from './components/BodyWeightForm'
@@ -10,121 +10,170 @@ import NutritionHistory from './components/NutritionHistory'
 import Dashboard from './components/Dashboard'
 import Login from './components/Login'
 import Register from './components/Register'
-import { getBodyWeightLogs, getCurrentUser, getExercises, getNutritionLogs, getWorkoutLogs,
-  logout, startTrackerSession } from './services/api'
+import {
+  getBodyWeightLogs,
+  getCurrentUser,
+  getExercises,
+  getNutritionLogs,
+  getWorkoutHistory,
+  getWorkoutLogs,
+  logout,
+  startTrackerSession,
+} from './services/api'
 import useTrackerCollection from './hooks/useTrackerCollection'
 import { sortLogsByDate } from './utils/logMeasurements'
-import './App.css';
-import ExerciseProgressChart from './components/ExerciseProgressChart';
+import { parseSectionFromHash, sectionHash } from './utils/navigation'
+import { normalizeWorkoutHistory } from './utils/workoutHistory'
+import './App.css'
+import ExerciseProgressChart from './components/ExerciseProgressChart'
 
 // Keeping tracker state inside this component means logout unmounts all loaded data.
 function Tracker({ user, onLogout, loggingOut, logoutError }) {
-  const [exercises, setExercises] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-  const [workoutRefreshKey, setWorkoutRefreshKey] = useState(0)
+  const [activeSection, setActiveSection] = useState(() => parseSectionFromHash(window.location.hash))
   const [selectedExercise, setSelectedExercise] = useState(null)
-  const [progressVersions, setProgressVersions] = useState({})
+  const exercisesCollection = useTrackerCollection(getExercises)
   const workouts = useTrackerCollection(getWorkoutLogs)
+  const workoutHistory = useTrackerCollection(getWorkoutHistory, normalizeWorkoutHistory)
   const bodyWeights = useTrackerCollection(getBodyWeightLogs, sortLogsByDate)
   const nutrition = useTrackerCollection(getNutritionLogs, sortLogsByDate)
 
   useEffect(() => {
-    async function loadExercises() {
-      try {
-        const data = await getExercises()
-        setExercises(data)
-      } catch (err) {
-        setError(err.message)
-      } finally {
-        setLoading(false)
-      }
+    const syncSection = () => {
+      setActiveSection(parseSectionFromHash(window.location.hash))
     }
 
-    loadExercises()
+    window.addEventListener('hashchange', syncSection)
+    window.addEventListener('popstate', syncSection)
+    return () => {
+      window.removeEventListener('hashchange', syncSection)
+      window.removeEventListener('popstate', syncSection)
+    }
   }, [])
 
-  const refreshProgress = (exerciseId) => {
-    const key = exerciseId ?? 'all'
-    setProgressVersions(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))
+  const handleSelectSection = useCallback((sectionId) => {
+    const nextSection = parseSectionFromHash(sectionHash(sectionId))
+    const nextHash = sectionHash(nextSection)
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash
+    }
+    setActiveSection(nextSection)
+  }, [])
+
+  const handleWorkoutAdded = () => {
+    workoutHistory.refresh()
+    workouts.refresh()
   }
 
-  const handleWorkoutAdded = (exerciseId) => {
-    setWorkoutRefreshKey((prev) => prev + 1)
+  const handleWorkoutDeleted = () => {
     workouts.refresh()
-    refreshProgress(exerciseId)
   }
 
-  const handleWorkoutDeleted = (exerciseId) => {
-    workouts.refresh()
-    refreshProgress(exerciseId)
+  const renderSection = () => {
+    if (activeSection === 'workouts') {
+      return (
+        <div className="tracker-section-stack">
+          <WorkoutForm
+            onWorkoutAdded={handleWorkoutAdded}
+            exercises={exercisesCollection.records}
+            loading={exercisesCollection.loading}
+            error={exercisesCollection.error}
+            onRetry={exercisesCollection.refresh}
+          />
+          <WorkoutHistory
+            collection={workoutHistory}
+            onWorkoutDeleted={handleWorkoutDeleted}
+          />
+        </div>
+      )
+    }
+
+    if (activeSection === 'nutrition') {
+      return (
+        <div className="tracker-section-stack">
+          <NutritionForm onNutritionAdded={nutrition.refresh} />
+          <NutritionHistory collection={nutrition} />
+        </div>
+      )
+    }
+
+    if (activeSection === 'body-weight') {
+      return (
+        <div className="tracker-section-stack">
+          <BodyWeightForm onWeightAdded={bodyWeights.refresh} />
+          <BodyWeightHistory collection={bodyWeights} />
+        </div>
+      )
+    }
+
+    if (activeSection === 'progress') {
+      return (
+        <div className="tracker-section-stack">
+          <section className="exercises-section">
+            <h2>Available Exercises</h2>
+
+            {exercisesCollection.loading && <p className="status-message">Loading exercises...</p>}
+
+            {exercisesCollection.error && (
+              <div className="collection-error-row">
+                <p className="error-message" role="alert">Error: {exercisesCollection.error}</p>
+                <button
+                  type="button"
+                  className="retry-button"
+                  onClick={exercisesCollection.refresh}
+                  disabled={exercisesCollection.loading}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {!exercisesCollection.loading && !exercisesCollection.error && (
+              exercisesCollection.records.length === 0 ? (
+                <p className="status-message">No exercises found.</p>
+              ) : (
+                <ul className="exercise-list">
+                  {exercisesCollection.records.map((exercise) => (
+                    <li key={exercise.id} className="exercise-item">
+                      <span className="exercise-name">{exercise.name}</span>
+                      <span className="exercise-muscle">{exercise.muscleGroup}</span>
+                      <button
+                        type="button"
+                        className="progress-button"
+                        onClick={() => setSelectedExercise(exercise)}
+                      >
+                        Progress
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )
+            )}
+          </section>
+
+          {selectedExercise && (
+            <ExerciseProgressChart
+              exercise={selectedExercise}
+              onClose={() => setSelectedExercise(null)}
+            />
+          )}
+        </div>
+      )
+    }
+
+    return <Dashboard workouts={workouts} bodyWeights={bodyWeights} nutrition={nutrition} />
   }
 
   return (
-    <div className="app-container">
-      <Header user={user} onLogout={onLogout} loggingOut={loggingOut} logoutError={logoutError} />
-
-      <Dashboard workouts={workouts} bodyWeights={bodyWeights} nutrition={nutrition} />
-
-      <main className="cards-grid">
-        <DashboardCard
-          title="Workout"
-          description="Log and review your training sessions, exercises, sets, and reps."
-        />
-        <DashboardCard
-          title="Nutrition"
-          description="Monitor your daily meals, calories, and macronutrient targets."
-        />
-        <DashboardCard
-          title="Body Weight"
-          description="Record your weight entries and follow your long-term progress."
-        />
-      </main>
-
-      <WorkoutForm onWorkoutAdded={handleWorkoutAdded} />
-
-      <WorkoutHistory refreshKey={workoutRefreshKey} onSetChanged={refreshProgress}
-        onWorkoutDeleted={handleWorkoutDeleted} />
-
-      <BodyWeightForm onWeightAdded={bodyWeights.refresh} />
-
-      <BodyWeightHistory collection={bodyWeights} />
-
-      <NutritionForm onNutritionAdded={nutrition.refresh} />
-
-      <NutritionHistory collection={nutrition} />
-
-      <section className="exercises-section">
-        <h2>Available Exercises</h2>
-
-        {loading && <p className="status-message">Loading exercises...</p>}
-
-        {error && <p className="error-message">Error: {error}</p>}
-
-        {!loading && !error && (
-          exercises.length === 0 ? (
-            <p className="status-message">No exercises found.</p>
-          ) : (
-            <ul className="exercise-list">
-              {exercises.map((exercise) => (
-                <li key={exercise.id} className="exercise-item">
-                  <span className="exercise-name">{exercise.name}</span>
-                  <span className="exercise-muscle">{exercise.muscleGroup}</span>
-                  <button className="progress-button" onClick={() => setSelectedExercise(exercise)}>Progress</button>
-                </li>
-              ))}
-            </ul>
-          )
-        )}
-      </section>
-      {selectedExercise && (
-        <ExerciseProgressChart
-          exercise={selectedExercise}
-          refreshKey={(progressVersions[selectedExercise.id] ?? 0) + (progressVersions.all ?? 0)}
-          onClose={() => setSelectedExercise(null)}
-        />
-      )}
-    </div>
+    <AppShell
+      user={user}
+      activeSection={activeSection}
+      onSelectSection={handleSelectSection}
+      onLogout={onLogout}
+      loggingOut={loggingOut}
+      logoutError={logoutError}
+    >
+      {renderSection()}
+    </AppShell>
   )
 }
 
@@ -191,6 +240,9 @@ function App() {
     try {
       await logout()
       if (stopTrackerSession.current === endingSession) {
+        if (window.location.hash) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search)
+        }
         showGuest({ message: 'You have been logged out.' })
       }
     } catch (err) {

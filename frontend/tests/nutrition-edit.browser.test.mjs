@@ -94,6 +94,10 @@ async function nutritionScenario(mode) {
     throw new Error('Unexpected mocked API call ' + method + ' ' + path)
   }
 
+  const nav = async (sectionId, readySelector) => {
+    find(`.app-nav a[data-section="${sectionId}"]`).click()
+    await waitFor(() => find(readySelector), `${sectionId} section`)
+  }
   const change = (input, value) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, String(value))
     input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -113,7 +117,9 @@ async function nutritionScenario(mode) {
   const submit = () => dialog().querySelector('form').requestSubmit()
   const unchangedReads = previous => check(reads[nutritionPath] === previous, 'Unexpected nutrition refresh')
 
-  await waitFor(() => rows().length === 2 && latest().includes('2154.75 kcal'), 'initial history and summary')
+  await waitFor(() => latest().includes('2154.75 kcal'), 'initial summary')
+  await nav('nutrition', '.nutrition-history-list')
+  await waitFor(() => rows().length === 2, 'initial nutrition history')
   const beforeMutations = reads[nutritionPath]
   check(rows().every(entry => button(entry, 'Edit') && button(entry, 'Delete')), 'Entry actions missing')
 
@@ -135,13 +141,15 @@ async function nutritionScenario(mode) {
     await waitFor(() => find('#login-title'), 'Login after previous session expired')
     check(pending.signal.aborted && !dialog() && !history(), 'Old dialog or request survived sign-out')
     signInAsBob()
-    await waitFor(() => text('.header-account').includes('bob') && rows().length === 1 &&
-      latest().includes('2931.5 kcal'), 'new account dashboard')
+    await waitFor(() => text('.header-account').includes('bob') && rows().length === 1, 'new account nutrition history')
     pending.finish()
     await new Promise(resolve => setTimeout(resolve, 40))
-    check(rows().length === 1 && row('2026-11-18') && latest().includes('2931.5 kcal'),
-      'Late old-account mutation changed the current nutrition data')
+    check(rows().length === 1 && row('2026-11-18'),
+      'Late old-account mutation changed the current nutrition history')
     check(!text('.nutrition-history-section').includes('entry updated'), 'New account inherited stale success feedback')
+    await nav('overview', '.dashboard-card')
+    await waitFor(() => latest().includes('2931.5 kcal'), 'new account dashboard')
+    check(latest().includes('2931.5 kcal'), 'Late old-account mutation changed the current dashboard')
     unchangedReads(beforeMutations + 1)
     return
   }
@@ -173,7 +181,7 @@ async function nutritionScenario(mode) {
   fault = 'reject-save'
   submit()
   await waitFor(() => text('.nutrition-entry-dialog .error-message').includes('Could not verify'), 'CSRF-style save error')
-  check(field('calories').value === '2312.125' && row('2026-11-19') && latest().includes('2154.75 kcal'),
+  check(field('calories').value === '2312.125' && row('2026-11-19'),
     'Failed edit closed the form or changed the stored entry')
   unchangedReads(beforeMutations)
 
@@ -187,9 +195,12 @@ async function nutritionScenario(mode) {
   check(JSON.stringify(mutations.at(-1).payload) === JSON.stringify(edited), 'PUT payload differs from the five editable fields')
   unchangedReads(beforeMutations)
   pending.finish()
-  await waitFor(() => !dialog() && row('2026-11-22') && latest().includes('2312.125 kcal'), 'updated history and latest card')
+  await waitFor(() => !dialog() && row('2026-11-22'), 'updated nutrition history')
   check(row('2026-11-22').textContent.includes('0 g protein'), 'Zero value lost on edit')
   check(text('.nutrition-history-section').includes('Nutrition entry updated.'), 'Missing edit success feedback')
+  await nav('overview', '.dashboard-card')
+  check(latest().includes('2312.125 kcal'), 'updated latest nutrition card')
+  await nav('nutrition', '.nutrition-history-list')
   unchangedReads(beforeMutations + 1)
 
   const deleteTrigger = await open('2026-11-22', 'Delete')
@@ -212,7 +223,7 @@ async function nutritionScenario(mode) {
   fault = 'reject-delete'
   submit()
   await waitFor(() => text('.nutrition-entry-dialog .error-message').includes('Could not delete'), 'delete error')
-  check(rows().length === 2 && latest().includes('2312.125 kcal'), 'Failed deletion changed the visible data')
+  check(rows().length === 2, 'Failed deletion changed the visible data')
   unchangedReads(beforeMutations + 1)
 
   fault = 'hold'
@@ -224,16 +235,20 @@ async function nutritionScenario(mode) {
   check(mutations.length === 4 && mutations.at(-1).id === 11 && mutations.at(-1).method === 'DELETE',
     'Duplicate deletion or wrong record sent')
   pending.finish()
-  await waitFor(() => !dialog() && rows().length === 1 && latest().includes('1801.5 kcal'), 'next latest nutrition')
+  await waitFor(() => !dialog() && rows().length === 1, 'updated nutrition history after delete')
   check(row('2026-11-16') && text('.nutrition-history-section').includes('Nutrition entry deleted.'),
     'Wrong entry removed or missing delete feedback')
+  await nav('overview', '.dashboard-card')
+  check(latest().includes('1801.5 kcal'), 'next latest nutrition card')
+  await nav('nutrition', '.nutrition-history-list')
   unchangedReads(beforeMutations + 2)
 
   fault = null
   await open('2026-11-16', 'Delete')
   submit()
-  await waitFor(() => !dialog() && history().textContent.includes('No nutrition records logged yet') &&
-    latest().includes('No nutrition logged yet'), 'empty history and dashboard after the last delete')
+  await waitFor(() => !dialog() && history().textContent.includes('No nutrition records logged yet'), 'empty history after the last delete')
+  await nav('overview', '.dashboard-card')
+  check(latest().includes('No nutrition logged yet'), 'empty dashboard after the last delete')
   unchangedReads(beforeMutations + 3)
   check(String(unrelated.map(path => reads[path])) === String(initialReads), 'Nutrition changes refreshed unrelated resources')
 }

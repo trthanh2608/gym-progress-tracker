@@ -1,5 +1,5 @@
 .nutrition-history-section {
-  margin-top: 48px;
+  margin-top: 0;
   text-align: left;
 }
 
@@ -26,8 +26,8 @@
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg);
-  box-shadow: var(--shadow);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .nutrition-item-date {

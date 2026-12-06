@@ -1,5 +1,5 @@
 .body-weight-history-section {
-  margin-top: 48px;
+  margin-top: 0;
   text-align: left;
 }
 
@@ -20,14 +20,14 @@
 }
 
 .body-weight-history-item {
-  background: var(--bg);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-sm);
   transition: border-color 0.2s ease, transform 0.2s ease;
 }
 

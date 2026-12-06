@@ -152,7 +152,20 @@ async function workoutWorkflowScenario(mode) {
     throw new Error('Unexpected API call: ' + method + ' ' + path)
   }
 
-  await waitFor(() => find('#exercise option[value="1"]'), 'loaded tracker')
+  const navWorkouts = async () => {
+    find('.app-nav a[data-section="workouts"]').click()
+    await waitFor(() => find('.workout-history-section'), 'workouts section')
+  }
+  const checkDashboardCount = async (expected) => {
+    find('.app-nav a[data-section="overview"]').click()
+    await waitFor(() => find('.dashboard-card .dashboard-value'), 'overview count')
+    check(text('.dashboard-card .dashboard-value') === expected, 'Dashboard count mismatch')
+    await navWorkouts()
+  }
+
+  await waitFor(() => find('.app-nav a[data-section="workouts"]'), 'loaded navigation')
+  await navWorkouts()
+  await waitFor(() => find('#exercise option[value="1"]'), 'loaded workouts catalog')
 
   if (mode === 'errors-and-expiry') {
     // Seed one workout first
@@ -249,9 +262,9 @@ async function workoutWorkflowScenario(mode) {
   await waitFor(() => all('.workout-history-item').length === 1 && all('.workout-set-row').length === 1,
     'created workout in history')
   check(postPayloads[0].weight === 23.5 && postPayloads[0].reps === 12, 'Exact weight/reps were not sent')
-  check(text('.dashboard-card .dashboard-value') === '1', 'Dashboard count mismatch')
   check(!all('.workout-item-header button').some(b => b.textContent.trim() === 'Delete Workout'),
     'Delete Workout must not be offered on nonempty workout')
+  await checkDashboardCount('1')
 
   // 3. Add a 2nd set via WorkoutSetDialog, first checking fractional 2.5 rejection in dialog.
   const addBtn = find('.workout-item-header button')
@@ -301,7 +314,7 @@ async function workoutWorkflowScenario(mode) {
   }
   check(all('.workout-history-item').length === 1, 'Empty workout vanished from Workout History')
   check(text('.workout-history-section').includes('No sets recorded yet.'), 'Empty workout state missing')
-  check(text('.dashboard-card .dashboard-value') === '1', 'Dashboard workout count changed after deleting sets')
+  await checkDashboardCount('1')
 
   // 7. Add a new set to the empty workout and confirm mobile 320px layout has no horizontal overflow.
   find('.workout-item-header button').click()
@@ -362,9 +375,9 @@ async function workoutWorkflowScenario(mode) {
   await waitFor(() =>
     all('.workout-history-item').length === 0 &&
     text('.workout-history-section').includes('No workouts logged yet.') &&
-    text('.workout-history-section').includes('Workout deleted.') &&
-    text('.dashboard-card .dashboard-value') === '0',
-    'empty history and decremented dashboard after workout delete')
+    text('.workout-history-section').includes('Workout deleted.'),
+    'empty history after workout delete')
+  await checkDashboardCount('0')
 }
 
 test('browser workout workflow validates integer reps, keeps empty workouts, supports multi-set add/edit/delete, empty workout deletion, keyboard & mobile',

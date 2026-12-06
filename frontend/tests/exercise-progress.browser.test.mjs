@@ -118,7 +118,13 @@ function browserScenario() {
     input.dispatchEvent(new Event('input', { bubbles: true }))
     input.dispatchEvent(new Event('change', { bubbles: true }))
   }
+  const nav = async (sectionId, readySelector) => {
+    await waitFor(() => find(`.app-nav a[data-section="${sectionId}"]`), `${sectionId} nav link`)
+    find(`.app-nav a[data-section="${sectionId}"]`).click()
+    await waitFor(() => find(readySelector), `${sectionId} section`)
+  }
   const create = async (exerciseId, weight) => {
+    await nav('workouts', '#exercise option[value="1"]')
     change(find('#exercise'), String(exerciseId))
     change(find('#workoutDate'), localDate(0))
     change(find('#weight'), String(weight))
@@ -128,6 +134,7 @@ function browserScenario() {
   }
 
   async function run() {
+    await nav('progress', '.exercise-item')
     await waitFor(() => exercise('Bench Press'), 'exercise catalog')
     const root = find('#root')
     root.style.width = '320px'
@@ -167,7 +174,7 @@ function browserScenario() {
     await waitFor(() => viewport.scrollLeft > 0, 'latest points in scrollable history')
     check(viewport.scrollWidth > viewport.clientWidth, 'Dense timeline should scroll within the chart')
     check(chart().scrollWidth <= chart().clientWidth, 'Plot must fit inside the card on mobile')
-    root.style.width = '900px'
+    root.style.width = ''
     await waitFor(() => viewport.scrollWidth === viewport.clientWidth, 'responsive desktop width')
 
     deferred = { exercise: 1 }
@@ -185,42 +192,66 @@ function browserScenario() {
     await waitForWeight(23.5)
     let count = progressRequests.length
     await create(1, 30)
+    await nav('progress', '.exercise-progress')
     await waitForWeight(30)
     check(progressRequests.length === ++count, 'Workout creation should refresh this chart once')
 
     // Adding a heavier set to an existing workout also refreshes the chart.
+    await nav('workouts', '.workout-history-item')
     workoutCardByWeight(30).querySelector('.workout-item-header button').click()
     await waitFor(() => find('.workout-set-dialog input[name="weight"]'), 'add set dialog')
     change(find('.workout-set-dialog input[name="weight"]'), '31.5')
     change(find('.workout-set-dialog input[name="reps"]'), '6')
     find('.workout-set-dialog .log-action--save').click()
+    await waitFor(() => historyRow(31.5), 'new set in history')
+    await nav('progress', '.exercise-progress')
     await waitForWeight(31.5)
     check(progressRequests.length === ++count, 'Adding a set should refresh this chart once')
 
+    await nav('workouts', '.workout-history-item')
     historyRow(31.5).querySelector('button').click()
     const weightInput = '.workout-set-dialog input[name="weight"]'
     await waitFor(() => find(weightInput), 'workout set edit dialog')
     change(find(weightInput), '33.5')
     find('.workout-set-dialog .log-action--save').click()
+    await waitFor(() => historyRow(33.5), 'edited set in history')
+    await nav('progress', '.exercise-progress')
     await waitForWeight(33.5)
     check(progressRequests.length === ++count, 'Set editing should refresh this chart once')
 
+    await nav('workouts', '.workout-history-item')
     await waitFor(() => historyRow(33.5), 'edited set in history')
     historyRow(33.5).querySelectorAll('button')[1].click()
     await waitFor(() => find('.workout-set-dialog .log-action--danger'), 'delete set dialog')
     find('.workout-set-dialog .log-action--danger').click()
+    await waitFor(() => !historyRow(33.5), 'set removed from history')
+    await nav('progress', '.exercise-progress')
     await waitForWeight(30)
     check(progressRequests.length === ++count, 'Set deletion should refresh this chart once')
 
+    await nav('workouts', '.workout-history-item')
     await waitFor(() => historyRow(30), 'remaining set in history')
     historyRow(30).querySelectorAll('button')[1].click()
     await waitFor(() => find('.workout-set-dialog .log-action--danger'), 'delete final set dialog')
     find('.workout-set-dialog .log-action--danger').click()
+    await waitFor(() => !historyRow(30), 'final set removed from history')
+    await nav('progress', '.exercise-progress')
     await waitForWeight(23.5)
     check(progressRequests.length === ++count, 'Final set deletion should refresh this chart once')
 
     await create(2, 65)
-    check(progressRequests.length === count, 'An unrelated exercise mutation should not refetch this chart')
+    check(progressRequests.length === count,
+      'Unmounted chart must not send background progress requests while in Workouts')
+    await nav('progress', '.exercise-progress')
+    await waitForWeight(23.5)
+    check(progressRequests.length === ++count,
+      'Returning to Progress reloads the selected exercise chart from server')
+    check(!labels().join(' ').includes('65 kg'),
+      'Unrelated Squat workout must not alter the Bench Press chart')
+    openProgress('Squat')
+    await waitForWeight(65)
+    check(progressRequests.length === ++count,
+      'Switching to Squat while Progress is mounted shows the newly logged weight')
 
     openProgress('Deadlift')
     await waitFor(() => chart().textContent.includes('Log a workout'), 'helpful empty-history state')

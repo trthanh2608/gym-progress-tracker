@@ -94,6 +94,10 @@ async function bodyWeightScenario(mode) {
     throw new Error('Unexpected mocked request ' + method + ' ' + path)
   }
 
+  const nav = async (sectionId, readySelector) => {
+    find(`.app-nav a[data-section="${sectionId}"]`).click()
+    await waitFor(() => find(readySelector), `${sectionId} section`)
+  }
   const change = (input, value) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, String(value))
     input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -108,7 +112,9 @@ async function bodyWeightScenario(mode) {
   const submit = () => dialog().querySelector('form').requestSubmit()
   const unchangedReads = previous => check(reads[pathBase] === previous, 'Unexpected body weight refresh')
 
-  await waitFor(() => rows().length === 4 && latest().includes('59.5 kg'), 'initial history and dashboard')
+  await waitFor(() => latest().includes('59.5 kg'), 'initial dashboard weight')
+  await nav('body-weight', '.body-weight-history-list')
+  await waitFor(() => rows().length === 4, 'initial history')
   const initialReads = reads[pathBase]
   check(initialReads === 1, 'History and Dashboard should share the initial collection request')
   check(rows().every(entry => button(entry, 'Edit') && button(entry, 'Delete')), 'Measurement actions missing')
@@ -134,12 +140,16 @@ async function bodyWeightScenario(mode) {
     change(find('#login-username'), 'bob')
     change(find('#login-password'), 'test-password')
     find('.auth-card form').requestSubmit()
-    await waitFor(() => rows().length === 1 && latest().includes('83.125 kg'), 'new account measurements')
+    await waitFor(() => rows().length === 1 && row('2026-11-18')?.textContent.includes('83.125 kg'),
+      'new account measurements')
     pending.finish()
     await new Promise(resolve => setTimeout(resolve, 40))
     check(rows().length === 1 && row('2026-11-18').textContent.includes('83.125 kg') &&
-      latest().includes('83.125 kg') && !text('.body-weight-history-section').includes('measurement updated'),
-    'Late old-account response changed the current history or dashboard')
+      !text('.body-weight-history-section').includes('measurement updated'),
+    'Late old-account response changed the current history')
+    await nav('overview', '.dashboard-card')
+    await waitFor(() => latest().includes('83.125 kg'), 'new account overview weight')
+    check(latest().includes('83.125 kg'), 'Late old-account response changed the current dashboard')
     unchangedReads(initialReads + 1)
     return
   }
@@ -180,7 +190,7 @@ async function bodyWeightScenario(mode) {
   fault = 'forbidden'
   submit()
   await waitFor(() => text('.body-weight-entry-dialog .error-message').includes('Could not verify'), '403 save error')
-  check(field('weight').value === '60.25' && row(originalDate) && latest().includes('59.5 kg'),
+  check(field('weight').value === '60.25' && row(originalDate),
     'Failed edit dismissed the editor or changed data')
   unchangedReads(initialReads)
 
@@ -193,8 +203,10 @@ async function bodyWeightScenario(mode) {
   check(JSON.stringify(mutations.at(-1).payload) === JSON.stringify(edited), 'Incorrect PUT payload')
   unchangedReads(initialReads)
   pending.finish()
-  await waitFor(() => !dialog() && row(edited.logDate)?.textContent.includes('60.25 kg') &&
-    latest().includes('60.25 kg'), 'updated history and dashboard')
+  await waitFor(() => !dialog() && row(edited.logDate)?.textContent.includes('60.25 kg'), 'updated history')
+  await nav('overview', '.dashboard-card')
+  check(latest().includes('60.25 kg'), 'updated dashboard')
+  await nav('body-weight', '.body-weight-history-list')
   unchangedReads(initialReads + 1)
 
   const deleteTrigger = await open(edited.logDate, 'Delete')
@@ -215,7 +227,7 @@ async function bodyWeightScenario(mode) {
   fault = 'failed-delete'
   submit()
   await waitFor(() => text('.body-weight-entry-dialog .error-message').includes('Could not delete'), 'failed deletion feedback')
-  check(rows().length === 4 && latest().includes('60.25 kg'), 'Failed delete changed the records')
+  check(rows().length === 4, 'Failed delete changed the records')
   unchangedReads(initialReads + 1)
 
   fault = 'hold'
@@ -227,8 +239,11 @@ async function bodyWeightScenario(mode) {
   check(mutations.length === 4 && mutations.at(-1).method === 'DELETE' && mutations.at(-1).id === 11,
     'Duplicate delete or wrong record deleted')
   pending.finish()
-  await waitFor(() => !dialog() && rows().length === 3 && latest().includes('58.75 kg'), 'next newest valid measurement')
+  await waitFor(() => !dialog() && rows().length === 3, 'updated history after delete')
   check(!row(edited.logDate) && row('2026-11-18') && row('2026-11-16'), 'Delete removed the wrong record')
+  await nav('overview', '.dashboard-card')
+  check(latest().includes('58.75 kg'), 'next newest valid measurement on dashboard')
+  await nav('body-weight', '.body-weight-history-list')
   unchangedReads(initialReads + 2)
 
   fault = null
@@ -237,8 +252,9 @@ async function bodyWeightScenario(mode) {
     submit()
     await waitFor(() => !dialog() && !row(date), 'measurement removed')
   }
-  await waitFor(() => text('.body-weight-history-section').includes('No body weight records logged yet') &&
-    latest().includes('No weight logged yet'), 'empty history and dashboard')
+  await waitFor(() => text('.body-weight-history-section').includes('No body weight records logged yet'), 'empty history')
+  await nav('overview', '.dashboard-card')
+  check(latest().includes('No weight logged yet'), 'empty dashboard')
   unchangedReads(initialReads + 5)
   check(String(unrelated.map(path => reads[path])) === String(baseline), 'Mutation refreshed unrelated data')
 }

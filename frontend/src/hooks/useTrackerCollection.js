@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 
+export function formatCollectionError(error) {
+  if (error instanceof TypeError) {
+    return 'Cannot reach the server. Check your connection and try again.'
+  }
+  return error?.message || 'The request failed.'
+}
+
 export default function useTrackerCollection(load, prepare) {
   const [version, setVersion] = useState(0)
   const [result, setResult] = useState(null)
@@ -18,7 +25,7 @@ export default function useTrackerCollection(load, prepare) {
         setResult({ version, records: prepare ? prepare(records) : records })
       } catch (error) {
         if (!signal.aborted && error.name !== 'AbortError') {
-          setResult({ version, error: error.message || 'The request failed.' })
+          setResult({ version, error: formatCollectionError(error) })
         }
       }
     }

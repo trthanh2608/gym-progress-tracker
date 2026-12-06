@@ -1,14 +1,15 @@
-import { useState, useEffect, useRef } from 'react'
-import { getExercises, createWorkoutLog } from '../services/api'
+import { useState, useRef } from 'react'
+import { createWorkoutLog } from '../services/api'
 import { MAX_REPS, validateWorkoutCreateDraft } from '../utils/workoutValidation'
 import './WorkoutForm.css'
 
-function WorkoutForm({ onWorkoutAdded }) {
-  // Exercises list and loading/error state
-  const [exercises, setExercises] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-
+function WorkoutForm({
+  onWorkoutAdded,
+  exercises = [],
+  loading = false,
+  error = null,
+  onRetry = null,
+}) {
   // Local state for each form field
   const [exercise, setExercise] = useState('')
   const [workoutDate, setWorkoutDate] = useState('')
@@ -21,30 +22,6 @@ function WorkoutForm({ onWorkoutAdded }) {
   const [successMessage, setSuccessMessage] = useState(null)
   const [submitError, setSubmitError] = useState(null)
   const inFlight = useRef(false)
-
-  // Fetch exercises when component mounts
-  useEffect(() => {
-    const controller = new AbortController()
-    async function loadExercises() {
-      try {
-        const data = await getExercises({ signal: controller.signal })
-        if (!controller.signal.aborted) {
-          setExercises(data)
-        }
-      } catch (err) {
-        if (!controller.signal.aborted && err.name !== 'AbortError') {
-          setError(err.message)
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false)
-        }
-      }
-    }
-
-    loadExercises()
-    return () => controller.abort()
-  }, [])
 
   function clearFieldError(name) {
     setFieldErrors((previous) => (previous[name] ? { ...previous, [name]: undefined } : previous))
@@ -101,7 +78,16 @@ function WorkoutForm({ onWorkoutAdded }) {
       <h2 className="form-title">Log Workout</h2>
 
       {loading && <p className="status-message">Loading exercises...</p>}
-      {error && <p className="error-message" role="alert">Error: {error}</p>}
+      {error && (
+        <div className="collection-error-row">
+          <p className="error-message" role="alert">Error: {error}</p>
+          {typeof onRetry === 'function' && (
+            <button type="button" className="retry-button" onClick={onRetry} disabled={loading}>
+              Retry
+            </button>
+          )}
+        </div>
+      )}
       {successMessage && <p className="success-message" role="status">{successMessage}</p>}
       {submitError && <p className="error-message" role="alert">{submitError}</p>}
 
