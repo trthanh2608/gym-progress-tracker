@@ -28,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class HealthControllerTest {
 
     @Autowired private MockMvc mvc;
+    @Autowired private HealthController healthController;
     @MockBean private LoginAuthenticationProvider loginAuthenticationProvider;
     @MockBean private DataSource dataSource;
 
@@ -36,11 +37,33 @@ class HealthControllerTest {
         MvcResult result = mvc.perform(get("/api/health/live"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().string("Permissions-Policy", SecurityConfig.PERMISSIONS_POLICY))
+                .andExpect(header().string("Content-Security-Policy", SecurityConfig.API_CONTENT_SECURITY_POLICY))
                 .andExpect(content().json("{\"status\":\"UP\"}", true))
                 .andReturn();
 
         assertEquals("{\"status\":\"UP\"}", result.getResponse().getContentAsString());
         verifyNoInteractions(dataSource);
+    }
+
+    @Test
+    void readinessReturns503DownDuringStartupBeforeTrafficIsAccepted() throws Exception {
+        healthController.setAcceptingTraffic(false);
+        try {
+            mvc.perform(get("/api/health/live"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().json("{\"status\":\"UP\"}", true));
+            mvc.perform(get("/api/health/ready"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(content().json("{\"status\":\"DOWN\"}", true));
+            verifyNoInteractions(dataSource);
+        } finally {
+            healthController.setAcceptingTraffic(true);
+        }
     }
 
     @Test

@@ -1,6 +1,9 @@
 package com.gymtracker.controller;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +15,7 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Minimal read-only health endpoints without exposing Spring Boot Actuator,
@@ -26,9 +30,24 @@ public class HealthController {
     private static final HealthStatus DOWN = new HealthStatus("DOWN");
 
     private final ObjectProvider<DataSource> dataSourceProvider;
+    private final AtomicBoolean acceptingTraffic = new AtomicBoolean(false);
 
     public HealthController(ObjectProvider<DataSource> dataSourceProvider) {
         this.dataSourceProvider = dataSourceProvider;
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    void onApplicationReady() {
+        acceptingTraffic.set(true);
+    }
+
+    @EventListener(ContextClosedEvent.class)
+    void onContextClosed() {
+        acceptingTraffic.set(false);
+    }
+
+    void setAcceptingTraffic(boolean ready) {
+        acceptingTraffic.set(ready);
     }
 
     @GetMapping("/live")
@@ -40,7 +59,7 @@ public class HealthController {
 
     @GetMapping("/ready")
     public ResponseEntity<HealthStatus> ready() {
-        if (isDatabaseReady()) {
+        if (acceptingTraffic.get() && isDatabaseReady()) {
             return ResponseEntity.ok()
                     .cacheControl(CacheControl.noStore())
                     .body(UP);

@@ -142,27 +142,39 @@ try {
   assert.equal(directSpoof.status, 403, 'Spoofed proxy secret must be rejected with 403')
   console.log('PASS backend refuses direct requests that bypass the verified private proxy.')
 
-  // 3. Same-origin React SPA served over HTTPS.
+  // 3. Same-origin React SPA served over HTTPS with strict CSP & security headers.
   const spa = await httpsRequest('/')
   assert.equal(spa.status, 200)
   assert.match(spa.headers['content-type'] ?? '', /text\/html/)
   assert.ok(spa.body.includes('id="root"'), 'Expected React SPA root element')
   assert.ok(spa.headers['strict-transport-security'], 'Expected HSTS header over HTTPS')
   assert.equal(spa.headers['x-content-type-options'], 'nosniff')
-  console.log('PASS React production SPA loads over verified local HTTPS.')
+  assert.equal(spa.headers['x-frame-options'], 'DENY')
+  assert.equal(spa.headers['referrer-policy'], 'no-referrer')
+  assert.ok(spa.headers['permissions-policy']?.includes('camera=()'))
+  assert.ok(spa.headers['content-security-policy']?.includes("script-src 'self'"))
+  assert.ok(!spa.headers['content-security-policy']?.includes('unsafe-inline'))
+  assert.ok(!spa.headers['content-security-policy']?.includes('unsafe-eval'))
+  console.log('PASS React production SPA loads over verified local HTTPS with strict CSP and security headers.')
 
-  // 4. Health liveness & readiness over HTTPS (minimal, no secrets).
+  // 4. Health liveness & readiness over HTTPS (minimal, no secrets, full API security headers).
   for (const healthPath of ['/api/health/live', '/api/health/ready']) {
     const res = await httpsRequest(healthPath)
     assert.equal(res.status, 200, `${healthPath} should return 200`)
     assert.equal(res.headers['cache-control'], 'no-store')
+    assert.equal(res.headers['x-content-type-options'], 'nosniff')
+    assert.equal(res.headers['x-frame-options'], 'DENY')
+    assert.equal(res.headers['referrer-policy'], 'no-referrer')
+    assert.ok(res.headers['permissions-policy']?.includes('camera=()'))
+    assert.equal(res.headers['content-security-policy'], "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    assert.ok(res.headers['strict-transport-security'], 'Expected HSTS header on API response over HTTPS')
     assert.deepEqual(JSON.parse(res.body), { status: 'UP' })
     assert.ok(!res.body.toLowerCase().includes('mysql') && !res.body.toLowerCase().includes('jdbc'))
   }
   assert.equal((await httpsRequest('/api/health/live', { method: 'POST' })).status, 403)
   assert.equal((await httpsRequest('/api/health/details')).status, 401)
   assert.equal((await httpsRequest('/actuator/health')).status, 404)
-  console.log('PASS /api/health/live and /api/health/ready return minimal UP JSON over HTTPS.')
+  console.log('PASS /api/health/live and /api/health/ready return minimal UP JSON + API security headers over HTTPS.')
 
   // 5. Host & X-Forwarded-Host spoofing checks.
   const badHost = await httpsRequest('/api/health/live', { headers: { Host: 'evil.example:443' } })

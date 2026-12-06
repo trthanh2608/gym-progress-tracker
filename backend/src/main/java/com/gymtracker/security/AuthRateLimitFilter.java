@@ -4,8 +4,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
@@ -20,13 +18,18 @@ import java.util.Objects;
  */
 public class AuthRateLimitFilter extends OncePerRequestFilter {
 
-    private static final Logger log = LoggerFactory.getLogger(AuthRateLimitFilter.class);
     private static final String GENERIC_429_MESSAGE = "Too many requests. Please try again later.";
 
     private final AuthRateLimiter rateLimiter;
+    private final SecurityAuditLogger auditLogger;
 
     public AuthRateLimitFilter(AuthRateLimiter rateLimiter) {
+        this(rateLimiter, new SecurityAuditLogger());
+    }
+
+    public AuthRateLimitFilter(AuthRateLimiter rateLimiter, SecurityAuditLogger auditLogger) {
         this.rateLimiter = Objects.requireNonNull(rateLimiter, "rateLimiter must not be null");
+        this.auditLogger = Objects.requireNonNull(auditLogger, "auditLogger must not be null");
     }
 
     @Override
@@ -42,8 +45,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         String clientKey = normalizeClientKey(request.getRemoteAddr());
         AuthRateLimiter.Decision decision = rateLimiter.tryAcquire(endpoint, clientKey);
         if (!decision.allowed()) {
-            log.warn("Rate limit exceeded on auth endpoint={} retryAfterSeconds={}",
-                    endpoint.label(), decision.retryAfterSeconds());
+            auditLogger.rateLimitExceeded(request, endpoint.label(), decision.retryAfterSeconds());
             writeRateLimitResponse(response, decision.retryAfterSeconds());
             return;
         }
@@ -81,7 +83,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         return uri;
     }
 
-    private static String normalizeClientKey(String remoteAddr) {
+    static String normalizeClientKey(String remoteAddr) {
         if (remoteAddr == null || remoteAddr.isBlank()) {
             return "unknown";
         }

@@ -111,8 +111,15 @@ When a request arrives from a verified proxy, `TrustedProxyFilter` validates `Ho
 
 Minimal read-only health endpoints are exposed without adding Spring Boot Actuator:
 - `GET /api/health/live`: liveness probe returning `200 {"status":"UP"}` with `Cache-Control: no-store` without querying the database.
-- `GET /api/health/ready`: readiness probe running `SELECT 1` with a 2-second query timeout and returning `200 {"status":"UP"}` or `503 {"status":"DOWN"}` with `Cache-Control: no-store`.
+- `GET /api/health/ready`: readiness probe gating on both Spring `ApplicationReadyEvent` (`acceptingTraffic`) and `SELECT 1` with a 2-second query timeout, returning `200 {"status":"UP"}` or `503 {"status":"DOWN"}` with `Cache-Control: no-store`.
 - Neither endpoint exposes JDBC URLs, credentials, SQL exceptions, stack traces, profiles, or server metadata. Non-`GET` methods, `/api/health/*` subpaths, and `/actuator/**` remain denied.
+
+## Security headers, audit logging, and reverse proxy blueprints
+
+- Spring Security sets `Content-Security-Policy` (`default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and `Strict-Transport-Security` (only when `request.isSecure()` is true).
+- [private_https_proxy.mjs](private_https_proxy.mjs) sets the strict production SPA CSP (`script-src 'self'; style-src 'self'` with zero `'unsafe-inline'` or `'unsafe-eval'`) on built frontend assets and limits proxied `/api` request bodies to 64 KB.
+- `SecurityAuditLogger` (`com.gymtracker.security.audit`) logs single-line JSON security events without passwords, hashes, raw usernames/emails, session IDs, CSRF tokens, or proxy secrets.
+- Full Nginx/Caddy sample blueprints and production documentation are in [deploy/reverse-proxy/README.md](../../deploy/reverse-proxy/README.md).
 
 ## Remaining public deployment risks (NO-GO)
 

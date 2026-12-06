@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { getExercises, createWorkoutLog } from '../services/api'
 import { MAX_REPS, validateWorkoutCreateDraft } from '../utils/workoutValidation'
+import './WorkoutForm.css'
 
 function WorkoutForm({ onWorkoutAdded }) {
   // Exercises list and loading/error state
@@ -232,109 +233,6 @@ function WorkoutForm({ onWorkoutAdded }) {
           {submitting ? 'Submitting...' : 'Submit Workout'}
         </button>
       </form>
-
-      <style>{`
-        .workout-form-card {
-          margin-top: 36px;
-          text-align: left;
-        }
-
-        .form-title {
-          font-size: 22px;
-          font-weight: 600;
-          margin: 0 0 20px;
-          color: var(--text-h);
-        }
-
-        .success-message {
-          font-size: 15px;
-          color: #10b981;
-          background: rgba(16, 185, 129, 0.1);
-          border: 1px solid rgba(16, 185, 129, 0.3);
-          border-radius: 8px;
-          padding: 12px 16px;
-          margin-bottom: 16px;
-        }
-
-        .workout-form {
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
-          margin-top: 16px;
-        }
-
-        .form-group {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
-
-        .form-label {
-          font-size: 14px;
-          font-weight: 500;
-          color: var(--text-h);
-        }
-
-        .form-control {
-          padding: 10px 12px;
-          font-size: 15px;
-          font-family: inherit;
-          color: var(--text-h);
-          background-color: var(--bg);
-          border: 1px solid var(--border);
-          border-radius: 8px;
-          outline: none;
-          box-sizing: border-box;
-          transition: border-color 0.2s ease, box-shadow 0.2s ease;
-        }
-
-        .form-control[aria-invalid="true"] {
-          border-color: #ef4444;
-        }
-
-        .form-control:focus {
-          border-color: var(--accent);
-          box-shadow: 0 0 0 3px var(--accent-bg);
-        }
-
-        .form-control:disabled {
-          opacity: 0.7;
-          cursor: not-allowed;
-        }
-
-        .field-error-message {
-          margin: 0;
-          font-size: 13px;
-          color: #ef4444;
-        }
-
-        .submit-button {
-          margin-top: 8px;
-          padding: 12px 20px;
-          font-size: 15px;
-          font-weight: 600;
-          color: #fff;
-          background-color: var(--accent);
-          border: none;
-          border-radius: 8px;
-          cursor: pointer;
-          transition: opacity 0.2s ease, transform 0.1s ease;
-        }
-
-        .submit-button:hover:not(:disabled) {
-          opacity: 0.9;
-        }
-
-        .submit-button:active:not(:disabled) {
-          transform: scale(0.98);
-        }
-
-        .submit-button:disabled {
-          opacity: 0.6;
-          cursor: not-allowed;
-          transform: none;
-        }
-      `}</style>
     </section>
   )
 }

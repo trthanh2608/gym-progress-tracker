@@ -1,0 +1,57 @@
+# Sample isolated Caddy reverse proxy blueprint for Gym Progress Tracker.
+# Replace placeholder hostname and TLS configuration for your private/staging environment.
+# Do NOT expose Spring Boot (127.0.0.1:8080) or MySQL directly on public interfaces.
+
+tracker.example.internal {
+	# Provide an internal/enterprise CA or ACME issuer appropriate to your environment.
+	tls /etc/ssl/certs/tracker.example.internal.fullchain.pem /etc/ssl/private/tracker.example.internal.key {
+		protocols tls1.2 tls1.3
+	}
+
+	# Reject Spring Boot Actuator probes before SPA static handling.
+	@actuator path /actuator /actuator/*
+	respond @actuator 404
+
+	# Reverse proxy /api to loopback-bound Spring Boot with strict body & timeout limits.
+	handle /api/* {
+		request_body {
+			max_size 64KB
+		}
+
+		reverse_proxy 127.0.0.1:8080 {
+			transport http {
+				dial_timeout 5s
+				read_timeout 15s
+				write_timeout 15s
+			}
+
+			# Strip untrusted client forwarding headers, then inject verified proxy metadata.
+			header_up -Forwarded
+			header_up -X-Real-IP
+			header_up -X-Forwarded-Prefix
+			header_up Host {host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Port 443
+			header_up X-Proxy-Secret {$GYM_PROXY_SHARED_SECRET}
+		}
+	}
+
+	# Serve built Vite production assets with strict CSP (no unsafe-inline / unsafe-eval).
+	handle {
+		root * /var/www/gym-progress-tracker/dist
+		try_files {path} /index.html
+		file_server
+
+		header {
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+			-Server
+		}
+	}
+}

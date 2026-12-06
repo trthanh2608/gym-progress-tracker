@@ -1,5 +1,6 @@
 package com.gymtracker.security;
 
+import com.gymtracker.config.SecurityConfig;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Enforces explicit reverse-proxy trust boundaries, prevents spoofed forwarding headers
@@ -25,9 +27,15 @@ public class TrustedProxyFilter extends OncePerRequestFilter {
     private static final String DUPLICATE_HEADER = "\u0000DUPLICATE";
 
     private final TrustedProxyProperties.ValidatedConfig config;
+    private final SecurityAuditLogger auditLogger;
 
     public TrustedProxyFilter(TrustedProxyProperties.ValidatedConfig config) {
-        this.config = config;
+        this(config, new SecurityAuditLogger());
+    }
+
+    public TrustedProxyFilter(TrustedProxyProperties.ValidatedConfig config, SecurityAuditLogger auditLogger) {
+        this.config = Objects.requireNonNull(config, "config must not be null");
+        this.auditLogger = Objects.requireNonNull(auditLogger, "auditLogger must not be null");
     }
 
     @Override
@@ -35,6 +43,7 @@ public class TrustedProxyFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String hostHeader = singleHeaderOrInvalid(request, "Host");
         if (DUPLICATE_HEADER.equals(hostHeader) || !validateHostHeaderIfRestricted(hostHeader)) {
+            auditLogger.trustedProxyRejected(request, "invalid_host");
             writeError(response, 400, "Invalid host header");
             return;
         }
@@ -50,6 +59,7 @@ public class TrustedProxyFilter extends OncePerRequestFilter {
 
         if (!trustedPeer) {
             if (config.requireTrustedProxy()) {
+                auditLogger.trustedProxyRejected(request, "untrusted_peer");
                 writeError(response, 403, "Direct backend access is not allowed");
                 return;
             }
@@ -61,35 +71,41 @@ public class TrustedProxyFilter extends OncePerRequestFilter {
         String protoHeader = singleHeaderOrInvalid(request, "X-Forwarded-Proto");
         if (protoHeader == null || DUPLICATE_HEADER.equals(protoHeader)
                 || !config.trustedProto().equals(protoHeader.strip().toLowerCase(Locale.ROOT))) {
+            auditLogger.trustedProxyRejected(request, "invalid_forwarded_proto");
             writeError(response, 400, "Invalid forwarded protocol");
             return;
         }
 
         String rawForwardedHost = singleHeaderOrInvalid(request, "X-Forwarded-Host");
         if (DUPLICATE_HEADER.equals(rawForwardedHost)) {
+            auditLogger.trustedProxyRejected(request, "invalid_forwarded_host");
             writeError(response, 400, "Invalid forwarded host");
             return;
         }
         ParsedHost forwardedHost = parseHostHeader(rawForwardedHost);
         if (forwardedHost == null || !config.allowedHosts().contains(forwardedHost.host())) {
+            auditLogger.trustedProxyRejected(request, "invalid_forwarded_host");
             writeError(response, 400, "Invalid forwarded host");
             return;
         }
 
         String rawForwardedPort = singleHeaderOrInvalid(request, "X-Forwarded-Port");
         if (DUPLICATE_HEADER.equals(rawForwardedPort)) {
+            auditLogger.trustedProxyRejected(request, "invalid_forwarded_port");
             writeError(response, 400, "Invalid forwarded port");
             return;
         }
         int forwardedPort = resolveForwardedPort(rawForwardedPort,
                 forwardedHost.port(), config.trustedProto());
         if (forwardedPort < 1 || forwardedPort > 65535) {
+            auditLogger.trustedProxyRejected(request, "invalid_forwarded_port");
             writeError(response, 400, "Invalid forwarded port");
             return;
         }
 
         String clientIp = resolveClientIp(request);
         if (clientIp == null) {
+            auditLogger.trustedProxyRejected(request, "invalid_forwarded_for");
             writeError(response, 400, "Invalid forwarded client address");
             return;
         }
@@ -249,6 +265,11 @@ public class TrustedProxyFilter extends OncePerRequestFilter {
     private static void writeError(HttpServletResponse response, int status, String message) throws IOException {
         response.setStatus(status);
         response.setHeader("Cache-Control", "no-store");
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setHeader("X-Frame-Options", "DENY");
+        response.setHeader("Referrer-Policy", "no-referrer");
+        response.setHeader("Permissions-Policy", SecurityConfig.PERMISSIONS_POLICY);
+        response.setHeader("Content-Security-Policy", SecurityConfig.API_CONTENT_SECURITY_POLICY);
         response.setContentType("application/json");
         response.getWriter().write("{\"status\":" + status + ",\"message\":\"" + message
                 + "\",\"error\":\"" + message + "\"}");

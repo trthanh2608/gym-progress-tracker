@@ -5,6 +5,7 @@ import com.gymtracker.security.AuthRateLimitProperties;
 import com.gymtracker.security.AuthRateLimiter;
 import com.gymtracker.security.InMemoryAuthRateLimiter;
 import com.gymtracker.security.LoginAuthenticationProvider;
+import com.gymtracker.security.SecurityAuditLogger;
 import com.gymtracker.security.TrustedProxyFilter;
 import com.gymtracker.security.TrustedProxyProperties;
 import jakarta.servlet.http.HttpServletResponse;
@@ -17,6 +18,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
@@ -26,8 +28,11 @@ import org.springframework.security.web.authentication.session.SessionAuthentica
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.request.async.WebAsyncManagerIntegrationFilter;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
+import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.io.IOException;
@@ -38,6 +43,16 @@ import java.util.List;
 @Import(CorsConfig.class)
 @EnableConfigurationProperties({AuthRateLimitProperties.class, TrustedProxyProperties.class})
 public class SecurityConfig {
+
+    public static final String API_CONTENT_SECURITY_POLICY =
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+    public static final String PERMISSIONS_POLICY =
+            "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+
+    @Bean
+    public SecurityAuditLogger securityAuditLogger(ObjectProvider<Clock> clockProvider) {
+        return new SecurityAuditLogger(clockProvider.getIfAvailable(Clock::systemUTC));
+    }
 
     @Bean
     public AuthRateLimiter authRateLimiter(AuthRateLimitProperties properties, ObjectProvider<Clock> clockProvider) {
@@ -84,12 +99,24 @@ public class SecurityConfig {
             HttpSessionCsrfTokenRepository csrfRepository,
             UrlBasedCorsConfigurationSource corsSource,
             AuthRateLimiter authRateLimiter,
-            TrustedProxyProperties.ValidatedConfig trustedProxyConfig) throws Exception {
+            TrustedProxyProperties.ValidatedConfig trustedProxyConfig,
+            SecurityAuditLogger auditLogger) throws Exception {
         http.authenticationManager(authenticationManager)
-                .addFilterBefore(new TrustedProxyFilter(trustedProxyConfig), WebAsyncManagerIntegrationFilter.class)
-                .addFilterAfter(new AuthRateLimitFilter(authRateLimiter), CsrfFilter.class)
+                .addFilterBefore(new TrustedProxyFilter(trustedProxyConfig, auditLogger),
+                        WebAsyncManagerIntegrationFilter.class)
+                .addFilterAfter(new AuthRateLimitFilter(authRateLimiter, auditLogger), CsrfFilter.class)
                 .cors(cors -> cors.configurationSource(corsSource))
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfRepository))
+                .headers(headers -> headers
+                        .contentTypeOptions(Customizer.withDefaults())
+                        .frameOptions(frame -> frame.deny())
+                        .referrerPolicy(referrer -> referrer
+                                .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(API_CONTENT_SECURITY_POLICY))
+                        .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy", PERMISSIONS_POLICY))
+                        .httpStrictTransportSecurity(hsts -> hsts
+                                .includeSubDomains(true)
+                                .maxAgeInSeconds(31_536_000)))
                 .securityContext(context -> context.securityContextRepository(contextRepository)
                         .requireExplicitSave(true))
                 .authorizeHttpRequests(authorize -> authorize
@@ -110,10 +137,20 @@ public class SecurityConfig {
                                 "/api/body-weight-logs", "/api/body-weight-logs/**").authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(exceptions -> exceptions
-                        .authenticationEntryPoint((request, response, exception) ->
-                                writeError(response, 401, "Authentication required"))
-                        .accessDeniedHandler((request, response, exception) ->
-                                writeError(response, 403, "Access denied or invalid CSRF token")))
+                        .authenticationEntryPoint((request, response, exception) -> {
+                            if (request.getRequestedSessionId() != null && !request.isRequestedSessionIdValid()) {
+                                auditLogger.sessionExpired(request);
+                            }
+                            writeError(response, 401, "Authentication required");
+                        })
+                        .accessDeniedHandler((request, response, exception) -> {
+                            if (exception instanceof CsrfException) {
+                                auditLogger.csrfRejected(request);
+                            } else {
+                                auditLogger.accessDenied(request);
+                            }
+                            writeError(response, 403, "Access denied or invalid CSRF token");
+                        }))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
@@ -121,7 +158,10 @@ public class SecurityConfig {
                         .invalidateHttpSession(true)
                         .clearAuthentication(true)
                         .deleteCookies("JSESSIONID")
-                        .logoutSuccessHandler((request, response, authentication) -> response.setStatus(204)));
+                        .logoutSuccessHandler((request, response, authentication) -> {
+                            auditLogger.logoutSuccess(request);
+                            response.setStatus(204);
+                        }));
         return http.build();
     }
 

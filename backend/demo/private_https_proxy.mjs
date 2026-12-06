@@ -3,6 +3,16 @@ import https from 'node:https'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, normalize, resolve, sep } from 'node:path'
 
+const MAX_API_BODY_BYTES = 64 * 1024
+
+export const SPA_CONTENT_SECURITY_POLICY =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+  "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; " +
+  "frame-ancestors 'none'; object-src 'none'"
+
+export const PERMISSIONS_POLICY =
+  'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+
 const STRIPPED_HEADERS = new Set([
   'x-forwarded-for',
   'x-forwarded-proto',
@@ -59,6 +69,10 @@ function writeJsonError(res, status, message) {
     'Content-Length': Buffer.byteLength(payload),
     'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': PERMISSIONS_POLICY,
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   })
   res.end(payload)
 }
@@ -157,6 +171,13 @@ export async function startPrivateHttpsProxy({
 }
 
 function proxyApiRequest(req, res, { backendPort, validatedHost, listenPort, proxySecret }) {
+  const contentLength = Number(req.headers['content-length'])
+  if (Number.isFinite(contentLength) && contentLength > MAX_API_BODY_BYTES) {
+    req.resume()
+    writeJsonError(res, 413, 'Request payload too large')
+    return
+  }
+
   const upstreamHeaders = {}
   for (const [name, value] of Object.entries(req.headers)) {
     const lower = name.toLowerCase()
@@ -191,10 +212,25 @@ function proxyApiRequest(req, res, { backendPort, validatedHost, listenPort, pro
     },
   )
 
+  let receivedBytes = 0
+  let abortedForSize = false
+  req.on('data', (chunk) => {
+    receivedBytes += chunk.length
+    if (receivedBytes > MAX_API_BODY_BYTES && !abortedForSize) {
+      abortedForSize = true
+      upstream.destroy()
+      if (!res.headersSent) {
+        writeJsonError(res, 413, 'Request payload too large')
+      }
+      req.destroy()
+    }
+  })
+
   upstream.on('timeout', () => {
     upstream.destroy(new Error('Upstream timeout'))
   })
   upstream.on('error', () => {
+    if (abortedForSize) return
     if (!res.headersSent) {
       writeJsonError(res, 502, 'Upstream unavailable')
     } else {
@@ -248,6 +284,8 @@ async function serveStaticAsset(req, res, distRoot, indexPath, pathname) {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': PERMISSIONS_POLICY,
+    'Content-Security-Policy': SPA_CONTENT_SECURITY_POLICY,
   })
   if (req.method === 'HEAD') {
     res.end()

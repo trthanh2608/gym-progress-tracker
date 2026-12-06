@@ -1,0 +1,79 @@
+# Sample isolated Nginx reverse proxy blueprint for Gym Progress Tracker.
+# Replace placeholder paths, hostnames, and proxy secret via deployment secret management.
+# Do NOT expose Spring Boot (127.0.0.1:8080) or MySQL directly on public interfaces.
+
+server {
+    listen 80;
+    server_name tracker.example.internal;
+
+    # Redirect all plain HTTP traffic to HTTPS.
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name tracker.example.internal;
+
+    # TLS termination using a CA-issued certificate managed outside source control.
+    ssl_certificate     /etc/ssl/certs/tracker.example.internal.fullchain.pem;
+    ssl_certificate_key /etc/ssl/private/tracker.example.internal.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers on;
+    ssl_session_timeout 10m;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_tickets off;
+
+    # Request size and timeout limits to protect backend threads and JSON parsers.
+    client_max_body_size 64k;
+    client_body_timeout  10s;
+    client_header_timeout 10s;
+    send_timeout         15s;
+
+    server_tokens off;
+
+    # Built Vite production assets served from a single HTTPS origin.
+    root /var/www/gym-progress-tracker/dist;
+    index index.html;
+
+    # Reject Spring Boot Actuator paths at the edge before SPA fallback.
+    location ^~ /actuator {
+        return 404;
+    }
+
+    # Reverse proxy /api to loopback-bound Spring Boot.
+    location /api/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+
+        # Strip untrusted client forwarding headers and overwrite with verified values.
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Port  443;
+        proxy_set_header Forwarded         "";
+        proxy_set_header X-Real-IP         "";
+        # Must match gym.security.proxy.shared-secret (>= 16 chars) injected at runtime.
+        proxy_set_header X-Proxy-Secret    "${GYM_PROXY_SHARED_SECRET}";
+
+        proxy_connect_timeout 5s;
+        proxy_send_timeout    15s;
+        proxy_read_timeout    15s;
+
+        # Preserve Spring's Set-Cookie, Retry-After, Cache-Control, and API security headers
+        # without adding duplicate headers at the proxy layer.
+        proxy_pass_request_headers on;
+    }
+
+    # Static SPA files and client-side fallback with strict CSP (no unsafe-inline / unsafe-eval).
+    location / {
+        try_files $uri $uri/ /index.html;
+
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options    "nosniff" always;
+        add_header X-Frame-Options           "DENY" always;
+        add_header Referrer-Policy           "no-referrer" always;
+        add_header Permissions-Policy        "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+        add_header Content-Security-Policy   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'" always;
+    }
+}
