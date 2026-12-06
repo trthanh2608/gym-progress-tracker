@@ -45,10 +45,36 @@ class DemoDatabaseConfigTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"spring.datasource.url=jdbc:mysql://127.0.0.1:3306/gym_tracker",
-            "spring.datasource.jndi-name=java:comp/env/jdbc/GymTracker", "spring.datasource.username=root",
-            "spring.jpa.hibernate.ddl-auto=update", "spring.sql.init.mode=always", "spring.flyway.enabled=true",
-            "server.address=0.0.0.0", "server.servlet.session.cookie.secure=false",
-            "server.forward-headers-strategy=framework", "gym.security.rate-limit.enabled=false"})
+            "spring.datasource.jndi-name=java:comp/env/jdbc/GymTracker",
+            "spring.datasource.jndiName=java:comp/env/jdbc/GymTracker",
+            "spring.datasource.username=root",
+            "spring.jpa.hibernate.ddl-auto=update",
+            "spring.jpa.hibernate.ddlAuto=update",
+            "spring.jpa.generateDdl=true",
+            "spring.jpa.show-sql=true",
+            "spring.jpa.showSql=true",
+            "spring.jpa.properties.hibernate.show_sql=true",
+            "spring.jpa.properties.hibernate.hbm2ddl.import_files=evil.sql",
+            "spring.jpa.properties.jakarta.persistence.sql-load-script-source=evil.sql",
+            "spring.jpa.properties.javax.persistence.sql-load-script-source=evil.sql",
+            "spring.jpa.properties.hibernate.log_slow_query=1",
+            "spring.jpa.properties.hibernate.schema_management_tool=custom",
+            "spring.jpa.properties.jakarta.persistence.create-database-schemas=true",
+            "spring.jpa.properties.jakarta.persistence.schema-generation-connection=ds",
+            "spring.jpa.properties.jakarta.persistence.jtaDataSource=ds",
+            "spring.jpa.properties.javax.persistence.nonJtaDataSource=ds",
+            "spring.sql.init.mode=always", "spring.flyway.enabled=true",
+            "server.address=0.0.0.0",
+            "server.servlet.session.cookie.secure=false",
+            "server.servlet.session.cookie.httpOnly=false",
+            "server.servlet.session.cookie.sameSite=none",
+            "server.forward-headers-strategy=",
+            "server.forward-headers-strategy=framework",
+            "server.forwardHeadersStrategy=framework",
+            "server.forward-headers-strategy=native",
+            "server.tomcat.remoteip.remote-ip-header=X-Forwarded-For",
+            "gym.security.rate-limit.enabled=false",
+            "gym.security.rateLimit.enabled=false"})
     void refusesUnsafeOverridesBeforeConnecting(String override) {
         demo().withPropertyValues(override)
                 .run(app -> assertThat(app.getStartupFailure()).hasRootCauseMessage("Unsafe demo profile or datasource override."));
@@ -65,10 +91,25 @@ class DemoDatabaseConfigTest {
     @Test
     void rejectsAlternateHibernateSchemaGenerationSettings() {
         var customizer = new DemoDatabaseConfig().demoSchemaValidation();
-        customizer.customize(Map.of("hibernate.hbm2ddl.auto", "validate"));
-        assertThatThrownBy(() -> customizer.customize(Map.of(
-                "hibernate.hbm2ddl.auto", "validate", "jakarta.persistence.schema-generation.database.action", "create")))
-                .hasMessage("Demo requires Hibernate validation only.");
+        customizer.customize(Map.of(
+                "hibernate.hbm2ddl.auto", "validate",
+                "hibernate.show_sql", "false",
+                "hibernate.jdbc.time_zone", "UTC"));
+        for (Map<String, Object> unsafe : java.util.List.<Map<String, Object>>of(
+                Map.of("hibernate.hbm2ddl.auto", "validate", "jakarta.persistence.schema-generation.database.action", "create"),
+                Map.of("hibernate.hbm2ddl.auto", "validate", "hibernate.hbm2ddl.import_files", "evil.sql"),
+                Map.of("hibernate.hbm2ddl.auto", "validate", "jakarta.persistence.sql-load-script-source", "evil.sql"),
+                Map.of("hibernate.hbm2ddl.auto", "validate", "hibernate.show_sql", "true"),
+                Map.of("hibernate.hbm2ddl.auto", "validate", "hibernate.show_sql", "TRUE"),
+                Map.of("hibernate.hbm2ddl.auto", "validate", "hibernate.log_slow_query", "1"),
+                Map.of("hibernate.hbm2ddl.auto", "validate", "hibernate.schema_management_tool", "custom"),
+                Map.of("hibernate.hbm2ddl.auto", "validate", "jakarta.persistence.create-database-schemas", "true"),
+                Map.of("hibernate.hbm2ddl.auto", "validate", "jakarta.persistence.schema-generation-connection", "ds"),
+                Map.of("hibernate.hbm2ddl.auto", "validate", "jakarta.persistence.jtaDataSource", "ds"),
+                Map.of("hibernate.hbm2ddl.auto", "validate", "javax.persistence.nonJtaDataSource", "ds"))) {
+            assertThatThrownBy(() -> customizer.customize(unsafe))
+                    .hasMessage("Demo requires Hibernate validation only.");
+        }
     }
 
     private ApplicationContextRunner demo() {

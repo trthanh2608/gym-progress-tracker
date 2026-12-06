@@ -1,7 +1,19 @@
 package com.gymtracker.config;
 
+import com.gymtracker.security.AuthRateLimitProperties;
 import com.zaxxer.hikari.HikariDataSource;
+import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
+import org.springframework.boot.autoconfigure.orm.jpa.HibernateProperties;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernatePropertiesCustomizer;
+import org.springframework.boot.autoconfigure.orm.jpa.JpaProperties;
+import org.springframework.boot.autoconfigure.sql.init.SqlInitializationProperties;
+import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.sql.init.DatabaseInitializationMode;
+import org.springframework.boot.web.server.Cookie;
+import org.springframework.boot.web.servlet.server.Session;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -59,22 +71,48 @@ public class DemoDatabaseConfig {
     }
 
     private static void verifyProfile(Environment env) {
-        if (env.acceptsProfiles(Profiles.of("cutover", "private-prod"))
-                || !"jdbc:invalid:demo".equals(env.getProperty("spring.datasource.url"))
-                || !env.getProperty("spring.datasource.username", "").isEmpty()
-                || !env.getProperty("spring.datasource.password", "").isEmpty()
-                || env.containsProperty("spring.datasource.jndi-name")
-                || !"validate".equals(env.getProperty("spring.jpa.hibernate.ddl-auto"))
-                || !"false".equals(env.getProperty("spring.jpa.generate-ddl"))
-                || !"false".equals(env.getProperty("spring.jpa.defer-datasource-initialization"))
-                || !"never".equals(env.getProperty("spring.sql.init.mode"))
-                || !"false".equals(env.getProperty("spring.flyway.enabled"))
-                || !"127.0.0.1".equals(env.getProperty("server.address"))
-                || !"none".equalsIgnoreCase(env.getProperty("server.forward-headers-strategy", "none"))
-                || !"true".equalsIgnoreCase(env.getProperty("gym.security.rate-limit.enabled", "true"))
-                || !"true".equals(env.getProperty("server.servlet.session.cookie.secure"))
-                || !"true".equals(env.getProperty("server.servlet.session.cookie.http-only"))
-                || !"lax".equalsIgnoreCase(env.getProperty("server.servlet.session.cookie.same-site"))) {
+        if (env.acceptsProfiles(Profiles.of("cutover", "private-prod"))) {
+            throw new IllegalStateException("Unsafe demo profile or datasource override.");
+        }
+        Binder binder = Binder.get(env);
+        try {
+            DataSourceProperties ds = binder.bindOrCreate("spring.datasource", DataSourceProperties.class);
+            JpaProperties jpa = binder.bindOrCreate("spring.jpa", JpaProperties.class);
+            HibernateProperties hibernate = binder.bindOrCreate("spring.jpa.hibernate", HibernateProperties.class);
+            Boolean deferInit = binder.bind("spring.jpa.defer-datasource-initialization", Boolean.class).orElse(null);
+            SqlInitializationProperties sqlInit = binder.bindOrCreate("spring.sql.init", SqlInitializationProperties.class);
+            Boolean flywayEnabled = binder.bind("spring.flyway.enabled", Boolean.class).orElse(null);
+            String serverAddress = binder.bind("server.address", String.class).orElse("");
+            ServerProperties.ForwardHeadersStrategy forwardStrategy = binder.bind(
+                            "server.forward-headers-strategy", ServerProperties.ForwardHeadersStrategy.class)
+                    .orElse(null);
+            boolean hasRemoteIp = binder.bind("server.tomcat.remoteip", Bindable.mapOf(String.class, Object.class))
+                    .map(map -> !map.isEmpty())
+                    .orElse(false);
+            AuthRateLimitProperties rateLimit = binder.bindOrCreate("gym.security.rate-limit", AuthRateLimitProperties.class);
+            Session.Cookie cookie = binder.bindOrCreate("server.servlet.session.cookie", Session.Cookie.class);
+
+            if (!"jdbc:invalid:demo".equals(ds.getUrl())
+                    || (ds.getUsername() != null && !ds.getUsername().isEmpty())
+                    || (ds.getPassword() != null && !ds.getPassword().isEmpty())
+                    || ds.getJndiName() != null
+                    || !"validate".equals(hibernate.getDdlAuto())
+                    || jpa.isGenerateDdl()
+                    || jpa.isShowSql()
+                    || !Boolean.FALSE.equals(deferInit)
+                    || sqlInit.getMode() != DatabaseInitializationMode.NEVER
+                    || !Boolean.FALSE.equals(flywayEnabled)
+                    || !"127.0.0.1".equals(serverAddress)
+                    || forwardStrategy != ServerProperties.ForwardHeadersStrategy.NONE
+                    || hasRemoteIp
+                    || !rateLimit.isEnabled()
+                    || !Boolean.TRUE.equals(cookie.getSecure())
+                    || !Boolean.TRUE.equals(cookie.getHttpOnly())
+                    || cookie.getSameSite() != Cookie.SameSite.LAX
+                    || PrivateProdConfig.hasUnsafeJpaPropertyOverride(jpa.getProperties())) {
+                throw new IllegalStateException("Unsafe demo profile or datasource override.");
+            }
+        } catch (BindException ex) {
             throw new IllegalStateException("Unsafe demo profile or datasource override.");
         }
     }
@@ -83,15 +121,11 @@ public class DemoDatabaseConfig {
     HibernatePropertiesCustomizer demoSchemaValidation() {
         return properties -> {
             if (!"validate".equals(properties.get("hibernate.hbm2ddl.auto"))
-                    || properties.keySet().stream().anyMatch(DemoDatabaseConfig::overridesSchemaValidation)) {
+                    || properties.entrySet().stream().anyMatch(
+                            e -> PrivateProdConfig.isUnsafeHibernateOrJpaProperty(e.getKey(), e.getValue()))) {
                 throw new IllegalStateException("Demo requires Hibernate validation only.");
             }
         };
-    }
-
-    private static boolean overridesSchemaValidation(String property) {
-        return property.startsWith("hibernate.connection.")
-                || property.matches("(jakarta|javax)\\.persistence\\.(jdbc|schema-generation)\\..+");
     }
 
     private static String required(Environment env, String field, String pattern) {

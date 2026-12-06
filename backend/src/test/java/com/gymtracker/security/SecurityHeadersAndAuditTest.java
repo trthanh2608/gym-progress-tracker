@@ -13,6 +13,7 @@ import com.gymtracker.service.RegistrationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -56,6 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         RegistrationService.class
 })
 @ExtendWith(OutputCaptureExtension.class)
+@ResourceLock("GLOBAL_LOGBACK_CONTEXT")
 class SecurityHeadersAndAuditTest {
 
     private static final String PROXY_SECRET = "0123456789abcdef0123456789abcdef";

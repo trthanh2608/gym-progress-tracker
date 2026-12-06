@@ -34,6 +34,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
 @WebMvcTest(controllers = {AuthController.class, HealthController.class}, properties = {
         "gym.security.proxy.mode=trusted-proxy",
         "gym.security.proxy.trusted-proxies=127.0.0.1",
@@ -247,21 +250,63 @@ class TrustedProxySecurityTest {
         shortSecret.setSharedSecret("too-short");
         assertThrows(IllegalStateException.class, shortSecret::validateAndResolve);
 
-        // Framework forward-headers-strategy is refused by SecurityConfig.
-        new ApplicationContextRunner()
+        // Framework, blank, or unrecognized forward-headers-strategy (and CloudPlatform auto-detection) is refused by SecurityConfig.
+        for (String variant : List.of(
+                "server.forward-headers-strategy=",
+                "server.forward-headers-strategy=framework",
+                "server.forwardHeadersStrategy=framework",
+                "server.forward-headers-strategy=native",
+                "server.forward-headers-strategy=bogus")) {
+            new org.springframework.boot.test.context.runner.WebApplicationContextRunner()
+                    .withConfiguration(org.springframework.boot.autoconfigure.AutoConfigurations.of(
+                            org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration.class,
+                            org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration.class))
+                    .withUserConfiguration(SecurityConfig.class)
+                    .withBean(LoginAuthenticationProvider.class, () -> org.mockito.Mockito.mock(LoginAuthenticationProvider.class))
+                    .withPropertyValues(variant)
+                    .run(ctx -> assertThat(ctx.getStartupFailure())
+                            .hasRootCauseMessage(
+                                    "server.forward-headers-strategy must remain 'none'; use gym.security.proxy.* for verified proxy trust."));
+        }
+
+        // Unset forward-headers-strategy when Kubernetes CloudPlatform is active would trigger RemoteIpValve -> refused.
+        new org.springframework.boot.test.context.runner.WebApplicationContextRunner()
+                .withConfiguration(org.springframework.boot.autoconfigure.AutoConfigurations.of(
+                        org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration.class,
+                        org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration.class))
                 .withUserConfiguration(SecurityConfig.class)
                 .withBean(LoginAuthenticationProvider.class, () -> org.mockito.Mockito.mock(LoginAuthenticationProvider.class))
-                .withPropertyValues("server.forward-headers-strategy=framework")
+                .withInitializer(ctx -> ctx.getEnvironment().getPropertySources().addFirst(
+                        new org.springframework.core.env.SystemEnvironmentPropertySource(
+                                "systemEnvironment", java.util.Map.of(
+                                        "KUBERNETES_SERVICE_HOST", "10.96.0.1",
+                                        "KUBERNETES_SERVICE_PORT", "443"))))
                 .run(ctx -> assertThat(ctx.getStartupFailure())
                         .hasRootCauseMessage(
                                 "server.forward-headers-strategy must remain 'none'; use gym.security.proxy.* for verified proxy trust."));
+
+        // Direct server.tomcat.remoteip.* properties are also refused by SecurityConfig.
+        for (String variant : List.of(
+                "server.tomcat.remoteip.remote-ip-header=X-Forwarded-For",
+                "server.tomcat.remoteip.protocolHeader=X-Forwarded-Proto")) {
+            new org.springframework.boot.test.context.runner.WebApplicationContextRunner()
+                    .withConfiguration(org.springframework.boot.autoconfigure.AutoConfigurations.of(
+                            org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration.class,
+                            org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration.class))
+                    .withUserConfiguration(SecurityConfig.class)
+                    .withBean(LoginAuthenticationProvider.class, () -> org.mockito.Mockito.mock(LoginAuthenticationProvider.class))
+                    .withPropertyValues(variant)
+                    .run(ctx -> assertThat(ctx.getStartupFailure())
+                            .hasRootCauseMessage(
+                                    "server.tomcat.remoteip.* must not be configured; use gym.security.proxy.* for verified proxy trust."));
+        }
     }
 
     @Test
-    void cidrAllowlistMatchesInsideRangeRejectsOutsideAndFailsClosedOnMalformedCidrs() throws Exception {
+    void cidrAllowlistMatchesInsideNarrowRangeRejectsOutsideAndPreventsBroadHopSkipping() throws Exception {
         TrustedProxyProperties cidrProps = new TrustedProxyProperties();
         cidrProps.setMode(TrustedProxyProperties.Mode.TRUSTED_PROXY);
-        cidrProps.setTrustedProxies(List.of("10.20.0.0/24", "fd00::/8", "::ffff:127.0.0.1"));
+        cidrProps.setTrustedProxies(List.of("10.20.0.0/24", "fd12:3456:789a:1::/64", "::ffff:127.0.0.1"));
         cidrProps.setAllowedHosts(List.of("tracker.internal.test"));
         cidrProps.setRequireTrustedProxy(true);
         cidrProps.setSharedSecret(PROXY_SECRET);
@@ -269,10 +314,11 @@ class TrustedProxySecurityTest {
 
         TrustedProxyProperties.ValidatedConfig validated = cidrProps.validateAndResolve();
         assertTrue(validated.isTrustedProxy("10.20.0.42"));
-        assertTrue(validated.isTrustedProxy("fd12:3456::1"));
+        assertTrue(validated.isTrustedProxy("fd12:3456:789a:1::42"));
         assertTrue(validated.isTrustedProxy("::ffff:127.0.0.1"));
         assertTrue(validated.isTrustedProxy("127.0.0.1"));
         assertFalse(validated.isTrustedProxy("10.20.1.42"));
+        assertFalse(validated.isTrustedProxy("fd12:3456:789a:2::42"));
         assertFalse(validated.isTrustedProxy("fe80::1"));
 
         TrustedProxyFilter filter = new TrustedProxyFilter(validated);
@@ -282,12 +328,13 @@ class TrustedProxySecurityTest {
         inRangeReq.addHeader("Host", "tracker.internal.test");
         inRangeReq.addHeader("X-Forwarded-Proto", "https");
         inRangeReq.addHeader("X-Forwarded-Host", "tracker.internal.test");
-        inRangeReq.addHeader("X-Forwarded-For", "192.0.2.88, 203.0.113.15, 10.20.0.99");
+        // 10.20.1.50 is a private client outside the narrow 10.20.0.0/24 proxy subnet, so it must NOT be skipped.
+        inRangeReq.addHeader("X-Forwarded-For", "192.0.2.88, 10.20.1.50, 10.20.0.99");
         inRangeReq.addHeader(TrustedProxyFilter.PROXY_SECRET_HEADER, PROXY_SECRET);
         org.springframework.mock.web.MockHttpServletResponse inRangeRes =
                 new org.springframework.mock.web.MockHttpServletResponse();
         filter.doFilter(inRangeReq, inRangeRes, (wrappedReq, wrappedRes) ->
-                assertEquals("203.0.113.15", wrappedReq.getRemoteAddr()));
+                assertEquals("10.20.1.50", wrappedReq.getRemoteAddr()));
         assertEquals(200, inRangeRes.getStatus());
 
         org.springframework.mock.web.MockHttpServletRequest outsideRangeReq =
@@ -303,17 +350,73 @@ class TrustedProxySecurityTest {
         filter.doFilter(outsideRangeReq, outsideRangeRes, (wrappedReq, wrappedRes) ->
                 fail("Untrusted peer outside CIDR must not invoke filter chain"));
         assertEquals(403, outsideRangeRes.getStatus());
+    }
 
-        for (String badCidr : List.of(
-                "0.0.0.0/0", "::/0", "0.0.0.0/8", "10.0.0.5/24",
-                "10.0.0.0/33", "10.0.0.0/-1", "10.0.0.0/abc", "fd00::/129",
-                "proxy.internal/24", "10.0.0.0/24/8", "10.0.0.0 /24")) {
-            TrustedProxyProperties invalid = new TrustedProxyProperties();
-            invalid.setMode(TrustedProxyProperties.Mode.TRUSTED_PROXY);
-            invalid.setTrustedProxies(List.of(badCidr));
-            invalid.setAllowedHosts(List.of("tracker.internal.test"));
-            assertThrows(IllegalStateException.class, invalid::validateAndResolve,
-                    "Expected malformed CIDR rejection for: " + badCidr);
-        }
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "127.0.0.1", "127.0.0.0/24", "10.20.0.0/24", "172.16.10.0/24", "192.168.1.0/24",
+            "::1", "::1/128", "fd12:3456:789a:1::/64", "fc00::/64", "::ffff:7f00:1"
+    })
+    void acceptsExplicitLoopbackAndNarrowPrivateProxyNetworks(String validEntry) {
+        TrustedProxyProperties props = new TrustedProxyProperties();
+        props.setMode(TrustedProxyProperties.Mode.TRUSTED_PROXY);
+        props.setTrustedProxies(List.of(validEntry));
+        props.setAllowedHosts(List.of("tracker.internal.test"));
+        assertDoesNotThrow(props::validateAndResolve);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // Public Internet IPs & CIDRs
+            "8.8.8.8", "203.0.113.5", "203.0.113.0/24", "128.0.0.0/1", "64.0.0.0/2",
+            "2000::/3", "2001:db8::/64", "fe80::1",
+            // Broad loopback/private subnets
+            "127.0.0.0/8", "10.0.0.0/8", "10.0.0.0/16", "10.20.0.0/23",
+            "172.16.0.0/12", "192.168.0.0/16", "fd00::/8", "fd12:3456:789a::/48", "fd12:3456:789a::/63",
+            "::1/64",
+            // Malformed / wildcard / zone-id / host-bit CIDRs
+            "0.0.0.0/0", "::/0", "0.0.0.0/8", "10.20.0.5/24",
+            "10.20.0.0/33", "10.20.0.0/-1", "10.20.0.0/abc", "fd12:3456:789a:1::/129",
+            "proxy.internal/24", "10.20.0.0/24/8", "10.20.0.0 /24", "fe80::1%eth0", "::1%lo"
+    })
+    void rejectsPublicBroadAndMalformedProxyNetworks(String rejectedEntry) {
+        TrustedProxyProperties props = new TrustedProxyProperties();
+        props.setMode(TrustedProxyProperties.Mode.TRUSTED_PROXY);
+        props.setTrustedProxies(List.of(rejectedEntry));
+        props.setAllowedHosts(List.of("tracker.internal.test"));
+        IllegalStateException error = assertThrows(IllegalStateException.class, props::validateAndResolve);
+        assertEquals("Invalid, public, or overly broad IP/CIDR in gym.security.proxy.trusted-proxies.",
+                error.getMessage());
+    }
+
+    @Test
+    void ipv6NormalizationZoneRejectionAndProxyNetworkImmutability() {
+        assertEquals("::1", TrustedProxyProperties.parseIpLiteral("0:0:0:0:0:0:0:1"));
+        assertEquals("::1", TrustedProxyProperties.parseIpLiteral("[::1]"));
+        assertEquals("127.0.0.1", TrustedProxyProperties.parseIpLiteral("::ffff:127.0.0.1"));
+        assertEquals("127.0.0.1", TrustedProxyProperties.parseIpLiteral("0000:0000:0000:0000:0000:ffff:127.0.0.1"));
+        assertEquals("127.0.0.1", TrustedProxyProperties.parseIpLiteral("::ffff:7f00:1"));
+        assertEquals("10.20.0.5", TrustedProxyProperties.parseIpLiteral("0:0:0:0:0:ffff:0a14:0005"));
+        assertEquals("10.20.0.5", TrustedProxyProperties.parseIpLiteral("[::ffff:0a14:0005]"));
+        assertEquals("fd12:3456:789a:1:0:0:0:42", TrustedProxyProperties.parseIpLiteral("fd12:3456:789a:1::42"));
+
+        // Reject zone identifiers and deprecated non-mapped IPv4-compatible IPv6 syntax
+        assertNull(TrustedProxyProperties.parseIpLiteral("fe80::1%eth0"));
+        assertNull(TrustedProxyProperties.parseIpLiteral("::1%lo"));
+        assertNull(TrustedProxyProperties.parseIpLiteral("::127.0.0.1"));
+        assertNull(TrustedProxyProperties.parseIpLiteral("[]"));
+
+        TrustedProxyProperties.ProxyNetwork first = TrustedProxyProperties.ProxyNetwork.parse("10.20.0.0/24");
+        TrustedProxyProperties.ProxyNetwork second = TrustedProxyProperties.ProxyNetwork.parse("10.20.0.0/24");
+        assertNotNull(first);
+        assertEquals(first, second);
+        assertEquals(first.hashCode(), second.hashCode());
+
+        // Defensive clone check: mutating returned byte[] cannot corrupt ProxyNetwork state.
+        byte[] leakedCopy = first.networkAddress();
+        leakedCopy[0] = 0;
+        assertTrue(first.matches("10.20.0.55"));
+        assertFalse(first.matches("0.20.0.55"));
+        assertEquals((byte) 10, first.networkAddress()[0]);
     }
 }

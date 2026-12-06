@@ -14,6 +14,7 @@ import com.gymtracker.service.WorkoutLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
@@ -44,6 +45,7 @@ import static org.mockito.Mockito.when;
                 "gym.security.rate-limit.login.window=60s"
         })
 @ExtendWith(OutputCaptureExtension.class)
+@ResourceLock("GLOBAL_LOGBACK_CONTEXT")
 class HttpSessionIntegrationTest {
 
     @Configuration(proxyBeanMethods = false)

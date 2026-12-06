@@ -1,17 +1,43 @@
 # Sample isolated Nginx reverse proxy blueprint for Gym Progress Tracker.
-# Replace placeholder paths, hostnames, and proxy secret via deployment secret management.
+# Deployment templating requirement: Nginx does NOT expand ${GYM_PROXY_SHARED_SECRET} natively.
+# Render this template at deploy time using envsubst (e.g. `envsubst '${GYM_PROXY_SHARED_SECRET}'`)
+# with umask 077 / chmod 0600 on the rendered file, loading the secret from a protected secret store
+# (never via command-line arguments, shell history, or logs).
 # Do NOT expose Spring Boot (127.0.0.1:8080) or MySQL directly on public interfaces.
 
+# Reject unknown Host headers on plain HTTP before any redirect is generated.
 server {
-    listen 80;
-    server_name tracker.example.internal;
-
-    # Redirect all plain HTTP traffic to HTTPS.
-    return 301 https://$host$request_uri;
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    return 444;
 }
 
 server {
-    listen 443 ssl http2;
+    listen 80;
+    listen [::]:80;
+    # Replace tracker.example.internal with the explicit configured hostname.
+    server_name tracker.example.internal;
+
+    # Redirect plain HTTP traffic to the explicit configured HTTPS hostname (never reflect untrusted $host).
+    return 301 https://$server_name$request_uri;
+}
+
+# Reject unknown TLS SNI / Host connections on port 443 without serving a fallback certificate.
+# Requires Nginx >= 1.19.4 (satisfied by the Nginx >= 1.25.1 requirement below).
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;
+}
+
+server {
+    # Requires Nginx >= 1.25.1 for standalone `http2 on;`.
+    # For Nginx < 1.25.1, replace these lines with `listen 443 ssl http2; listen [::]:443 ssl http2;`.
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
     server_name tracker.example.internal;
 
     # TLS termination using a CA-issued certificate managed outside source control.
@@ -40,6 +66,48 @@ server {
         return 404;
     }
 
+    # Restrict readiness checks (which query SELECT 1) and internal liveness probes
+    # to loopback and a dedicated internal monitoring subnet (distinct from the trusted proxy subnet).
+    location = /api/health/ready {
+        allow 127.0.0.1;
+        allow ::1;
+        allow 10.30.0.0/24; # Replace with internal monitoring subnet (keep separate from proxy tier 10.20.0.0/24)
+        deny all;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Port  443;
+        proxy_set_header Forwarded         "";
+        proxy_set_header X-Real-IP         "";
+        proxy_set_header X-Proxy-Secret    "${GYM_PROXY_SHARED_SECRET}";
+        proxy_connect_timeout 3s;
+        proxy_read_timeout    5s;
+    }
+
+    location = /api/health/live {
+        allow 127.0.0.1;
+        allow ::1;
+        allow 10.30.0.0/24; # Replace with internal orchestrator / monitoring subnet (distinct from proxy tier)
+        deny all;
+
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Port  443;
+        proxy_set_header Forwarded         "";
+        proxy_set_header X-Real-IP         "";
+        proxy_set_header X-Proxy-Secret    "${GYM_PROXY_SHARED_SECRET}";
+        proxy_connect_timeout 3s;
+        proxy_read_timeout    5s;
+    }
+
     # Reverse proxy /api to loopback-bound Spring Boot.
     location /api/ {
         proxy_pass http://127.0.0.1:8080;
@@ -53,7 +121,8 @@ server {
         proxy_set_header X-Forwarded-Port  443;
         proxy_set_header Forwarded         "";
         proxy_set_header X-Real-IP         "";
-        # Must match gym.security.proxy.shared-secret (>= 16 chars) injected at runtime.
+        # Must match gym.security.proxy.shared-secret (>= 32 chars in private-prod).
+        # Rendered outside Git from a protected environment file (never passed on CLI or logged).
         proxy_set_header X-Proxy-Secret    "${GYM_PROXY_SHARED_SECRET}";
 
         proxy_connect_timeout 5s;

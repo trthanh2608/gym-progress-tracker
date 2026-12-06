@@ -14,6 +14,8 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 /**
  * Emits single-line structured JSON security audit events without logging PII,
@@ -24,6 +26,7 @@ public class SecurityAuditLogger {
     public static final String LOGGER_NAME = "com.gymtracker.security.audit";
 
     private static final int MAX_SAFE_TOKEN_LEN = 64;
+    private static final long FALLBACK_THROTTLE_SECONDS = 60L;
 
     public enum Event {
         AUTH_LOGIN_SUCCESS,
@@ -40,8 +43,11 @@ public class SecurityAuditLogger {
     }
 
     private final Logger auditLog;
+    private final Consumer<String> fallbackSink;
     private final Clock clock;
     private final byte[] clientHashSalt;
+    private final AtomicLong droppedEventCount = new AtomicLong();
+    private final AtomicLong lastFallbackEpochSeconds = new AtomicLong(Long.MIN_VALUE);
 
     public SecurityAuditLogger() {
         this(Clock.systemUTC());
@@ -52,10 +58,19 @@ public class SecurityAuditLogger {
     }
 
     SecurityAuditLogger(Clock clock, Logger auditLog) {
+        this(clock, auditLog, System.err::println);
+    }
+
+    SecurityAuditLogger(Clock clock, Logger auditLog, Consumer<String> fallbackSink) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.auditLog = Objects.requireNonNull(auditLog, "auditLog must not be null");
+        this.fallbackSink = Objects.requireNonNull(fallbackSink, "fallbackSink must not be null");
         this.clientHashSalt = new byte[32];
         new SecureRandom().nextBytes(this.clientHashSalt);
+    }
+
+    public long getDroppedEventCount() {
+        return droppedEventCount.get();
     }
 
     public void loginSuccess(HttpServletRequest request, Long userId) {
@@ -113,7 +128,7 @@ public class SecurityAuditLogger {
                 auditLog.info(formatRecord(event, "INFO", request, extra));
             }
         } catch (RuntimeException ignored) {
-            // Logging failures must never break authentication or leak sensitive data.
+            recordLoggingFailure();
         }
     }
 
@@ -123,7 +138,7 @@ public class SecurityAuditLogger {
                 auditLog.warn(formatRecord(event, "WARN", request, extra));
             }
         } catch (RuntimeException ignored) {
-            // Logging failures must never break authentication or leak sensitive data.
+            recordLoggingFailure();
         }
     }
 
@@ -133,7 +148,22 @@ public class SecurityAuditLogger {
                 auditLog.error(formatRecord(event, "ERROR", request, extra));
             }
         } catch (RuntimeException ignored) {
-            // Logging failures must never break authentication or leak sensitive data.
+            recordLoggingFailure();
+        }
+    }
+
+    private void recordLoggingFailure() {
+        long dropped = droppedEventCount.incrementAndGet();
+        long now = clock.instant().getEpochSecond();
+        long previous = lastFallbackEpochSeconds.get();
+        if ((previous == Long.MIN_VALUE || now - previous >= FALLBACK_THROTTLE_SECONDS)
+                && lastFallbackEpochSeconds.compareAndSet(previous, now)) {
+            try {
+                // Emit secret-free diagnostic directly to fallback sink (never back through auditLog).
+                fallbackSink.accept("{\"event\":\"AUDIT_LOG_WRITE_FAILURE\",\"droppedEvents\":" + dropped + "}");
+            } catch (RuntimeException ignored) {
+                // Logging failures must never break authentication or leak sensitive data.
+            }
         }
     }
 

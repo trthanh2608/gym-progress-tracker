@@ -11,7 +11,13 @@ import com.gymtracker.security.TrustedProxyFilter;
 import com.gymtracker.security.TrustedProxyProperties;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.boot.cloud.CloudPlatform;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.BindResult;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -63,10 +69,40 @@ public class SecurityConfig {
     @Bean
     public TrustedProxyProperties.ValidatedConfig trustedProxyConfig(
             TrustedProxyProperties properties, Environment environment) {
-        String forwardStrategy = environment.getProperty("server.forward-headers-strategy", "none");
-        if (!"none".equalsIgnoreCase(forwardStrategy)) {
+        Binder binder = Binder.get(environment);
+        try {
+            BindResult<String> rawForward = binder.bind("server.forward-headers-strategy", String.class);
+            if (rawForward.isBound() && rawForward.get().isBlank()) {
+                throw new IllegalStateException(
+                        "server.forward-headers-strategy must remain 'none'; use gym.security.proxy.* for verified proxy trust.");
+            }
+            ServerProperties.ForwardHeadersStrategy forwardStrategy = binder
+                    .bind("server.forward-headers-strategy", ServerProperties.ForwardHeadersStrategy.class)
+                    .orElse(null);
+            if (forwardStrategy != null && forwardStrategy != ServerProperties.ForwardHeadersStrategy.NONE) {
+                throw new IllegalStateException(
+                        "server.forward-headers-strategy must remain 'none'; use gym.security.proxy.* for verified proxy trust.");
+            }
+            CloudPlatform platform = CloudPlatform.getActive(environment);
+            if (forwardStrategy == null && platform != null && platform.isUsingForwardHeaders()) {
+                throw new IllegalStateException(
+                        "server.forward-headers-strategy must remain 'none'; use gym.security.proxy.* for verified proxy trust.");
+            }
+        } catch (BindException ex) {
             throw new IllegalStateException(
                     "server.forward-headers-strategy must remain 'none'; use gym.security.proxy.* for verified proxy trust.");
+        }
+        try {
+            boolean hasRemoteIp = binder.bind("server.tomcat.remoteip", Bindable.mapOf(String.class, Object.class))
+                    .map(map -> !map.isEmpty())
+                    .orElse(false);
+            if (hasRemoteIp) {
+                throw new IllegalStateException(
+                        "server.tomcat.remoteip.* must not be configured; use gym.security.proxy.* for verified proxy trust.");
+            }
+        } catch (BindException ex) {
+            throw new IllegalStateException(
+                    "server.tomcat.remoteip.* must not be configured; use gym.security.proxy.* for verified proxy trust.");
         }
         return properties.validateAndResolve();
     }

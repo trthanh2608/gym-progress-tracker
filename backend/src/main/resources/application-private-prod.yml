@@ -20,7 +20,7 @@ server:
 
 gym:
   logging:
-    dir: ${GYM_LOG_DIR:logs}
+    dir: ${GYM_LOG_DIR:}
     app:
       max-file-size: ${GYM_LOG_APP_MAX_FILE_SIZE:10MB}
       max-history: ${GYM_LOG_APP_MAX_HISTORY:30}
@@ -68,8 +68,15 @@ logging:
     root: INFO
     com.gymtracker: INFO
     com.gymtracker.security.audit: INFO
+    org.hibernate: WARN
     org.hibernate.SQL: "OFF"
+    org.hibernate.SQL_SLOW: "OFF"
     org.hibernate.orm.jdbc.bind: "OFF"
     org.hibernate.orm.jdbc.extract: "OFF"
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+    org.hibernate.tool.hbm2ddl: "OFF"
+    org.springframework.jdbc.core: "OFF"
+    org.jooq: "OFF"
     org.springframework.web: ERROR
+    org.springframework.http: ERROR
+    org.springframework.core.codec: ERROR

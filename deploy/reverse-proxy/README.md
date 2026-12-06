@@ -55,11 +55,11 @@ gym:
     proxy:
       mode: trusted-proxy
       trusted-proxies:
-        - 127.0.0.1 # Supports explicit IPv4/IPv6 literals or canonical CIDRs (e.g., 10.20.0.0/24)
+        - 127.0.0.1 # Supports loopback, RFC1918 (/24../32), ::1, or RFC4193 ULA (/64../128) only
       allowed-hosts:
         - tracker.example.internal
       require-trusted-proxy: true
-      shared-secret: "${GYM_PROXY_SHARED_SECRET}" # >= 32 random characters recommended for private-prod
+      shared-secret: "${GYM_PROXY_SHARED_SECRET}" # >= 32 random characters required for private-prod
       trusted-proto: https
 ```
 
@@ -70,6 +70,8 @@ Trusted proxy guarantees and assumptions:
 4. `JSESSIONID` keeps `Secure`, `HttpOnly`, and `SameSite=Lax`, and `/api/auth/csrf` remains same-origin under one HTTPS origin without expanding CORS.
 5. MySQL 8.0 stays on loopback or an isolated private subnet (`sslMode=VERIFY_IDENTITY` for remote DBs) and is never reachable from the proxy's public network.
 6. Request body (`64 KB`) and upstream timeouts (`5s` connect, `15s` read/write) limit slowloris and oversized payload abuse.
+7. Trusted proxy allowlists reject public Internet CIDRs and overly broad subnets (`/0`–`/23` IPv4, `/0`–`/63` IPv6) so client subnets can never be skipped during `X-Forwarded-For` right-to-left parsing.
+8. Nginx templating, version & host-header notes: [nginx.conf.example](nginx.conf.example) includes explicit `default_server` rejection blocks on ports 80 (`return 444;`) and 443 (`ssl_reject_handshake on;`, Nginx `>= 1.19.4`) plus an explicit `$server_name` HTTP-to-HTTPS redirect so untrusted `Host` values are never reflected, uses `http2 on;` (requires Nginx `>= 1.25.1`; use `listen 443 ssl http2;` on older builds), and requires restricted deploy-time templating (e.g., `umask 077` + `envsubst '${GYM_PROXY_SHARED_SECRET}'` reading from a protected secret store, never inline CLI secrets, shell history, or logs). Replace `tracker.example.internal` with your configured private hostname. Similarly, Caddy reads `{$GYM_PROXY_SHARED_SECRET}` from a restricted `0600` service environment file.
 
 ## 3. TLS Certificate Requirements
 
@@ -112,7 +114,7 @@ Spring Boot Actuator is intentionally **not** exposed. Only two minimal endpoint
 | `GET /api/health/live` | Process liveness (does not query DB) | `{"status":"UP"}` | N/A |
 | `GET /api/health/ready` | Traffic readiness (checks `ApplicationReadyEvent` & `SELECT 1` with 2s timeout) | `{"status":"UP"}` | `{"status":"DOWN"}` (during startup/shutdown or DB outage) |
 
-Both return `Cache-Control: no-store` and omit DB URLs, credentials, SQL errors, stack traces, and environment variables. Non-`GET` methods, `/api/health/details`, and `/actuator/**` remain denied.
+Both return `Cache-Control: no-store` and omit DB URLs, credentials, SQL errors, stack traces, and environment variables. Non-`GET` methods, `/api/health/details`, and `/actuator/**` remain denied. In production reverse-proxy configurations ([nginx.conf.example](nginx.conf.example), [Caddyfile.example](Caddyfile.example)), `/api/health/live` and `/api/health/ready` should be restricted to loopback and a dedicated monitoring/orchestrator subnet placeholder (e.g., `10.30.0.0/24`, distinct from trusted proxy tier `10.20.0.0/24`) so un-rate-limited `SELECT 1` readiness probes are not exposed to untrusted clients.
 
 ## 6. Local Development vs Production Comparison
 

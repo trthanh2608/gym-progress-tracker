@@ -38,9 +38,10 @@ Gym Progress Tracker enforces strict profile separation so production templates 
 | `GYM_PROD_DB_SCHEMA` | Target database schema name | Matches `^[a-zA-Z0-9_]{1,64}$`. |
 | `GYM_PROD_DB_USER` | Least-privilege application DB user | Matches `^[a-zA-Z0-9_.-]{1,64}$` and **cannot** be `root`. |
 | `GYM_PROD_DB_PASSWORD` | Application DB user password | Non-blank, >= 16 characters, no whitespace, and no placeholder/weak markers. Never logged or included in errors. |
-| `GYM_PROXY_TRUSTED_PROXIES` | Comma-separated proxy IPs / CIDRs | Non-empty; every item must be a valid IPv4/IPv6 literal or canonical CIDR (no `0.0.0.0`, `::`, `/0`, or host-bit CIDR like `10.0.0.5/24`). |
+| `GYM_PROXY_TRUSTED_PROXIES` | Comma-separated proxy IPs / CIDRs | Non-empty; every item must be loopback (`127.0.0.1`, `::1`, or loopback IPv4 `/24`–`/32`), RFC1918 IPv4 (`/24`–`/32`), or RFC4193 IPv6 ULA (`/64`–`/128`) in canonical form. Rejects public CIDRs (`128.0.0.0/1`, `2000::/3`), broad subnets (`/0`–`/23` IPv4, `/0`–`/63` IPv6), and host-bit CIDRs (`10.0.0.5/24`). |
 | `GYM_PROXY_ALLOWED_HOSTS` | Comma-separated accepted HTTPS hostnames | Non-empty explicit hostnames (no `*` wildcards). |
 | `GYM_PROXY_SHARED_SECRET` | Shared boundary secret (`X-Proxy-Secret`) | Non-blank, >= 32 characters, no whitespace, no placeholder markers. Verified in constant time. |
+| `GYM_LOG_DIR` | Explicit absolute directory for rotated logs | Mandatory in `private-prod`. Validated before Logback initializes (`PrivateProdLoggingEnvironmentPostProcessor`): must be an explicit absolute path (non-root) with zero `..` traversal or control characters. |
 
 ### Optional Environment Variables
 
@@ -50,7 +51,6 @@ Gym Progress Tracker enforces strict profile separation so production templates 
 | `GYM_SERVER_ADDRESS` | `127.0.0.1` | Bind address; must be loopback (`127.0.0.1`/`::1`) or RFC1918/RFC4193 private IP. Rejects `0.0.0.0` and `::`. |
 | `GYM_SERVER_PORT` | `8080` | Bind port; integer `1024..65535`. |
 | `GYM_SESSION_TIMEOUT` | `30m` | Session idle timeout; must be between `5m` and `120m`. |
-| `GYM_LOG_DIR` | `logs` | Directory for rotated application and security audit logs (must not contain `..` or control characters). |
 | `GYM_LOG_APP_MAX_FILE_SIZE` | `10MB` | Max size per application log segment before rotation. |
 | `GYM_LOG_APP_MAX_HISTORY` | `30` | Maximum rotated application log history count. |
 | `GYM_LOG_APP_TOTAL_SIZE_CAP` | `500MB` | Total disk budget for application log archives. |
@@ -86,22 +86,25 @@ Session-based stateful authentication is intentionally preserved (no JWT migrati
 
 ## 4. Trusted Proxy IP & CIDR Configuration
 
-`TrustedProxyProperties` and `TrustedProxyFilter` enforce an explicit proxy boundary:
-- Supports single IPv4 literals (`127.0.0.1`), IPv6 literals (`::1`), IPv4-mapped IPv6 literals (`::ffff:127.0.0.1` normalized to IPv4), and canonical CIDR ranges (`10.20.0.0/24`, `fd00::/8`).
-- Rejects DNS hostnames (zero DNS resolution on proxy IPs), wildcards (`0.0.0.0`, `::`, `*.example.com`), `/0` prefixes, all-zero network masks (`0.0.0.0/8`), malformed prefix lengths, and non-canonical CIDRs with host bits set (`10.0.0.5/24`).
+`TrustedProxyProperties` and `TrustedProxyFilter` enforce a narrow, fail-closed proxy boundary:
+- **Permitted proxy addresses/ranges:** Single loopback or RFC1918/RFC4193 private host IPs, or narrow canonical subnets: IPv4 loopback/RFC1918 `/24`–`/32`, `::1/128`, and RFC4193 Unique Local IPv6 `/64`–`/128`.
+- **Why broad/public ranges are rejected:** Public CIDRs (`128.0.0.0/1`, `2000::/3`, `203.0.113.0/24`) and overly broad private subnets (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fd00::/8`) can contain ordinary client devices rather than dedicated reverse proxies. Because right-to-left `X-Forwarded-For` walking skips any trusted-proxy hop, trusting a client's subnet as a proxy would allow clients to spoof `X-Forwarded-For` and bypass rate limits.
+- Supports single IPv4 literals (`127.0.0.1`), compressed/expanded IPv6 (`::1`), and IPv4-mapped IPv6 literals (`::ffff:127.0.0.1`, `::ffff:7f00:1`, normalized consistently to IPv4). Uniformly rejects `%` IPv6 zone IDs, DNS hostnames (zero DNS lookups), wildcards (`0.0.0.0`, `::`, `*.example.com`), and host-bit CIDRs (`10.0.0.5/24`).
 - `private-prod` fails closed unless `mode=trusted-proxy`, `require-trusted-proxy=true`, `trusted-proto=https`, valid `trusted-proxies` + `allowed-hosts` are present, and `shared-secret` has >= 32 characters without placeholder markers.
 - `TrustedProxyFilter` prevents direct backend calls (`403`), strips spoofed client `X-Forwarded-For` prefixes via right-to-left hop walking against trusted proxy networks, and exposes only the verified client IP to `AuthRateLimitFilter`.
+- `PrivateProdConfig` and `SecurityConfig` bind configuration through Spring Boot `Binder` so relaxed-binding variants (camelCase, kebab-case, indexed lists, environment variables) cannot bypass startup guards.
 
 ---
 
 ## 5. Logback & Audit Log Pipeline
 
-Configured in [logback-spring.xml](../../backend/src/main/resources/logback-spring.xml) using the existing `logback-classic` runtime included by `spring-boot-starter-web` (**zero new Maven dependencies added**):
+Configured in [logback-spring.xml](../backend/src/main/resources/logback-spring.xml) using the existing `logback-classic` runtime included by `spring-boot-starter-web` (**zero new Maven dependencies added**):
+- **Pre-Logback validation (`M-4`):** `PrivateProdLoggingEnvironmentPostProcessor` validates `GYM_LOG_DIR` right after config loading and **before** `LoggingApplicationListener` initializes Logback, preventing relative or `..` traversal log paths from creating files on disk during a failing boot.
 - **Non-`private-prod` (`!private-prod`)**: Writes standard console output and pure single-line JSON from `com.gymtracker.security.audit` to stdout (`AUDIT_CONSOLE`, `additivity="false"`), keeping dev/test/demo fast without creating untracked log files in the workspace.
 - **`private-prod`**:
   - Application logs (`APP_FILE` + `APP_CONSOLE`) write to `${LOG_DIR}/gym-tracker-app.log` with gzipped `SizeAndTimeBasedRollingPolicy` (`10MB` max file size, `30` history, `500MB` cap).
   - Security audit logs (`AUDIT_FILE` + `AUDIT_CONSOLE`) write pure single-line JSON (`%msg%n`) to `${LOG_DIR}/gym-tracker-security-audit.log` (`additivity="false"`, `10MB` max file size, `90` history, `1GB` cap).
-- **Resilience**: `SecurityAuditLogger` isolates logging calls so any appender failure cannot break authentication or leak credentials.
+- **Resilience & failure visibility:** `SecurityAuditLogger` isolates appender runtime exceptions so authentication never breaks, while incrementing `getDroppedEventCount()` and emitting a rate-limited, secret-free diagnostic (`{"event":"AUDIT_LOG_WRITE_FAILURE","droppedEvents":...}`) to `stderr` rather than silently losing security visibility or recursing into the failing logger.
 
 ---
 

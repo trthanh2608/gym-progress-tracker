@@ -2,6 +2,7 @@ package com.gymtracker.security;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
@@ -24,7 +25,9 @@ public class TrustedProxyProperties {
 
     private static final Pattern IPV4_LITERAL = Pattern.compile(
             "^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}$");
-    private static final Pattern IPV6_LITERAL = Pattern.compile("^[0-9a-fA-F:]+(?:%\\w+)?$");
+    private static final Pattern IPV6_LITERAL = Pattern.compile("^[0-9a-fA-F:]+$");
+    private static final Pattern IPV6_MAPPED_IPV4_LITERAL = Pattern.compile(
+            "^[0-9a-fA-F:]+:(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}$");
     private static final Pattern HOSTNAME_LITERAL = Pattern.compile(
             "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$");
 
@@ -116,7 +119,7 @@ public class TrustedProxyProperties {
             ProxyNetwork network = ProxyNetwork.parse(raw);
             if (network == null) {
                 throw new IllegalStateException(
-                        "Invalid or wildcard IP/CIDR in gym.security.proxy.trusted-proxies.");
+                        "Invalid, public, or overly broad IP/CIDR in gym.security.proxy.trusted-proxies.");
             }
             if (resolvedProxies.add(network.canonical())) {
                 resolvedNetworks.add(network);
@@ -184,27 +187,30 @@ public class TrustedProxyProperties {
             return null;
         }
         String candidate = raw.strip();
-        if (candidate.isEmpty() || candidate.length() > 64) {
+        if (candidate.isEmpty() || candidate.length() > 64
+                || candidate.chars().anyMatch(Character::isWhitespace)
+                || candidate.contains("%")) {
             return null;
         }
         if (candidate.startsWith("[") && candidate.endsWith("]")) {
             candidate = candidate.substring(1, candidate.length() - 1);
-        }
-        if (candidate.regionMatches(true, 0, "::ffff:", 0, 7)) {
-            String mapped = candidate.substring(7);
-            return IPV4_LITERAL.matcher(mapped).matches() ? parseIpLiteral(mapped) : null;
-        }
-        if (candidate.regionMatches(true, 0, "0:0:0:0:0:ffff:", 0, 15)) {
-            String mapped = candidate.substring(15);
-            return IPV4_LITERAL.matcher(mapped).matches() ? parseIpLiteral(mapped) : null;
+            if (candidate.isEmpty()) {
+                return null;
+            }
         }
         boolean ipv4 = IPV4_LITERAL.matcher(candidate).matches();
-        boolean ipv6 = !ipv4 && candidate.contains(":") && IPV6_LITERAL.matcher(candidate).matches();
-        if (!ipv4 && !ipv6) {
+        boolean ipv6Mapped = !ipv4 && candidate.contains(":")
+                && IPV6_MAPPED_IPV4_LITERAL.matcher(candidate).matches();
+        boolean ipv6 = !ipv4 && !ipv6Mapped && candidate.contains(":")
+                && IPV6_LITERAL.matcher(candidate).matches();
+        if (!ipv4 && !ipv6Mapped && !ipv6) {
             return null;
         }
         try {
             InetAddress address = InetAddress.getByName(candidate);
+            if (ipv6Mapped && !(address instanceof Inet4Address)) {
+                return null;
+            }
             String hostAddress = address.getHostAddress();
             if ("0:0:0:0:0:0:0:1".equals(hostAddress) || "::1".equals(hostAddress)) {
                 return "::1";
@@ -218,7 +224,51 @@ public class TrustedProxyProperties {
         }
     }
 
-    public record ProxyNetwork(String canonical, byte[] networkAddress, int prefixLength) {
+    public static final class ProxyNetwork {
+
+        private final String canonical;
+        private final byte[] networkAddress;
+        private final int prefixLength;
+
+        public ProxyNetwork(String canonical, byte[] networkAddress, int prefixLength) {
+            this.canonical = canonical;
+            this.networkAddress = networkAddress.clone();
+            this.prefixLength = prefixLength;
+        }
+
+        public String canonical() {
+            return canonical;
+        }
+
+        public byte[] networkAddress() {
+            return networkAddress.clone();
+        }
+
+        public int prefixLength() {
+            return prefixLength;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) {
+                return true;
+            }
+            if (!(other instanceof ProxyNetwork that)) {
+                return false;
+            }
+            return prefixLength == that.prefixLength
+                    && Arrays.equals(networkAddress, that.networkAddress);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Arrays.hashCode(networkAddress) + prefixLength;
+        }
+
+        @Override
+        public String toString() {
+            return "ProxyNetwork[canonical=" + canonical + "]";
+        }
 
         public static ProxyNetwork parse(String raw) {
             if (raw == null) {
@@ -226,7 +276,8 @@ public class TrustedProxyProperties {
             }
             String candidate = raw.strip();
             if (candidate.isEmpty() || candidate.length() > 64
-                    || candidate.chars().anyMatch(Character::isWhitespace)) {
+                    || candidate.chars().anyMatch(Character::isWhitespace)
+                    || candidate.contains("%")) {
                 return null;
             }
             String[] parts = candidate.split("/", -1);
@@ -236,15 +287,12 @@ public class TrustedProxyProperties {
                     return null;
                 }
                 byte[] address = toAddressBytes(ip);
-                if (address == null) {
+                if (address == null || !isPermittedProxyNetwork(address, address.length * 8)) {
                     return null;
                 }
                 return new ProxyNetwork(ip, address, address.length * 8);
             }
             if (parts.length == 2) {
-                if (parts[0].contains("%")) {
-                    return null;
-                }
                 String ip = parseIpLiteral(parts[0]);
                 String prefixText = parts[1].strip();
                 if (ip == null || !prefixText.matches("^\\d{1,3}$")) {
@@ -255,12 +303,15 @@ public class TrustedProxyProperties {
                     return null;
                 }
                 int prefix = Integer.parseInt(prefixText);
+                int minPrefix = rawBytes.length == 4 ? 24 : 64;
                 int maxBits = rawBytes.length * 8;
-                if (prefix < 1 || prefix > maxBits) {
+                if (prefix < minPrefix || prefix > maxBits) {
                     return null;
                 }
                 byte[] masked = applyMask(rawBytes, prefix);
-                if (!Arrays.equals(rawBytes, masked) || isAllZero(masked)) {
+                if (!Arrays.equals(rawBytes, masked)
+                        || isAllZero(masked)
+                        || !isPermittedProxyNetwork(masked, prefix)) {
                     return null;
                 }
                 return new ProxyNetwork(ip + "/" + prefix, masked, prefix);
@@ -289,6 +340,40 @@ public class TrustedProxyProperties {
                 return (candidate[fullBytes] & bitMask) == (networkAddress[fullBytes] & bitMask);
             }
             return true;
+        }
+
+        private static boolean isPermittedProxyNetwork(byte[] networkBytes, int prefix) {
+            if (networkBytes.length == 4) {
+                if (prefix < 24 || prefix > 32) {
+                    return false;
+                }
+                int b0 = networkBytes[0] & 0xFF;
+                int b1 = networkBytes[1] & 0xFF;
+                if (b0 == 127 || b0 == 10) {
+                    return true;
+                }
+                if (b0 == 172 && b1 >= 16 && b1 <= 31) {
+                    return true;
+                }
+                return b0 == 192 && b1 == 168;
+            }
+            if (networkBytes.length == 16) {
+                if (isIpv6Loopback(networkBytes)) {
+                    return prefix == 128;
+                }
+                // Only narrow RFC4193 Unique Local Address proxy subnets (/64../128).
+                return (networkBytes[0] & 0xFE) == 0xFC && prefix >= 64 && prefix <= 128;
+            }
+            return false;
+        }
+
+        private static boolean isIpv6Loopback(byte[] bytes) {
+            for (int i = 0; i < 15; i++) {
+                if (bytes[i] != 0) {
+                    return false;
+                }
+            }
+            return bytes[15] == 1;
         }
 
         private static byte[] toAddressBytes(String canonicalIp) {

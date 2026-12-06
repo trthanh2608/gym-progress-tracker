@@ -1,5 +1,7 @@
 # Sample isolated Caddy reverse proxy blueprint for Gym Progress Tracker.
 # Replace placeholder hostname and TLS configuration for your private/staging environment.
+# Inject GYM_PROXY_SHARED_SECRET via a restricted systemd EnvironmentFile= (0600) or secret manager
+# so secrets never appear in shell history, rendered config files in Git, or logs.
 # Do NOT expose Spring Boot (127.0.0.1:8080) or MySQL directly on public interfaces.
 
 tracker.example.internal {
@@ -11,6 +13,14 @@ tracker.example.internal {
 	# Reject Spring Boot Actuator probes before SPA static handling.
 	@actuator path /actuator /actuator/*
 	respond @actuator 404
+
+	# Restrict health/readiness probes (especially /api/health/ready SELECT 1)
+	# to loopback and a dedicated monitoring/orchestrator subnet (distinct from trusted proxy tier 10.20.0.0/24).
+	@non_monitoring_health {
+		path /api/health/live /api/health/ready
+		not remote_ip 127.0.0.1 ::1 10.30.0.0/24
+	}
+	respond @non_monitoring_health 403
 
 	# Reverse proxy /api to loopback-bound Spring Boot with strict body & timeout limits.
 	handle /api/* {
@@ -26,6 +36,7 @@ tracker.example.internal {
 			}
 
 			# Strip untrusted client forwarding headers, then inject verified proxy metadata.
+			# GYM_PROXY_SHARED_SECRET must be >= 32 random chars in private-prod.
 			header_up -Forwarded
 			header_up -X-Real-IP
 			header_up -X-Forwarded-Prefix
