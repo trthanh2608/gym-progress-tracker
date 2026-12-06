@@ -39,6 +39,9 @@ Reference files:
 - [nginx.conf.example](nginx.conf.example)
 - [Caddyfile.example](Caddyfile.example)
 - Local rehearsal implementation: [private_https_proxy.mjs](../../backend/demo/private_https_proxy.mjs)
+- Environment profile & secret hardening blueprint: [CONFIGURATION_AND_PROFILES.md](../CONFIGURATION_AND_PROFILES.md)
+- Monitoring & alerting blueprint: [monitoring/README.md](../monitoring/README.md)
+- Strategy B cutover prerequisites (`NO-GO`): [STRATEGY_B_CUTOVER_CHECKLIST.md](../STRATEGY_B_CUTOVER_CHECKLIST.md)
 
 Required Spring Boot settings when behind the proxy:
 
@@ -52,11 +55,11 @@ gym:
     proxy:
       mode: trusted-proxy
       trusted-proxies:
-        - 127.0.0.1
+        - 127.0.0.1 # Supports explicit IPv4/IPv6 literals or canonical CIDRs (e.g., 10.20.0.0/24)
       allowed-hosts:
         - tracker.example.internal
       require-trusted-proxy: true
-      shared-secret: "${GYM_PROXY_SHARED_SECRET}" # >= 16 random characters
+      shared-secret: "${GYM_PROXY_SHARED_SECRET}" # >= 32 random characters recommended for private-prod
       trusted-proto: https
 ```
 

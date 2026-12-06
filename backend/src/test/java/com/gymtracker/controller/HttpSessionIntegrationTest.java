@@ -13,12 +13,15 @@ import com.gymtracker.service.RegistrationService;
 import com.gymtracker.service.WorkoutLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -40,6 +43,7 @@ import static org.mockito.Mockito.when;
                 "gym.security.rate-limit.login.max-requests=3",
                 "gym.security.rate-limit.login.window=60s"
         })
+@ExtendWith(OutputCaptureExtension.class)
 class HttpSessionIntegrationTest {
 
     @Configuration(proxyBeanMethods = false)
@@ -62,7 +66,7 @@ class HttpSessionIntegrationTest {
     }
 
     @Test
-    void realSessionCookieIsSecureRotatesAndCannotBeReplayedAfterLogout() throws Exception {
+    void realSessionCookieIsSecureRotatesAndCannotBeReplayedAfterLogout(CapturedOutput output) throws Exception {
         String password = "DemoPassphrase!2026";
         when(users.findByUsernameIgnoreCase("gymstudent")).thenReturn(Optional.of(
                 new User(42L, "gymstudent", "student@example.com", encoder.encode(password))));
@@ -70,11 +74,15 @@ class HttpSessionIntegrationTest {
         HttpResponse<String> csrfResponse = send("GET", "/csrf", null, null, null);
         assertEquals(200, csrfResponse.statusCode());
         String setCookie = csrfResponse.headers().firstValue("set-cookie").orElseThrow();
+        assertTrue(setCookie.startsWith("JSESSIONID="));
+        assertTrue(setCookie.contains("Path=/"));
         assertTrue(setCookie.contains("HttpOnly"));
         assertTrue(setCookie.contains("Secure"));
         assertTrue(setCookie.contains("SameSite=Lax"));
         String anonymousCookie = setCookie.split(";", 2)[0];
+        String anonymousSessionId = anonymousCookie.substring("JSESSIONID=".length());
         JsonNode csrf = mapper.readTree(csrfResponse.body());
+        assertFalse(csrfResponse.body().contains("jsessionid"));
         assertEquals(401, send("GET", "/api/workout-logs", anonymousCookie, null, null).statusCode());
 
         HttpResponse<String> login = send("POST", "/login", anonymousCookie, csrf,
@@ -82,6 +90,7 @@ class HttpSessionIntegrationTest {
         assertEquals(200, login.statusCode());
         assertFalse(login.body().contains(password));
         String authenticatedCookie = login.headers().firstValue("set-cookie").orElseThrow().split(";", 2)[0];
+        String authenticatedSessionId = authenticatedCookie.substring("JSESSIONID=".length());
         assertNotEquals(anonymousCookie, authenticatedCookie);
         assertEquals(401, send("GET", "/me", anonymousCookie, null, null).statusCode());
         HttpResponse<String> me = send("GET", "/me", authenticatedCookie, null, null);
@@ -96,6 +105,13 @@ class HttpSessionIntegrationTest {
         // Replay the actual old cookie against the container, not just an empty MockMvc request.
         assertEquals(401, send("GET", "/me", authenticatedCookie, null, null).statusCode());
         assertEquals(401, send("GET", "/api/workout-logs", authenticatedCookie, null, null).statusCode());
+
+        String capturedLogs = output.getAll();
+        assertFalse(capturedLogs.contains(anonymousSessionId));
+        assertFalse(capturedLogs.contains(authenticatedSessionId));
+        assertFalse(capturedLogs.contains(csrf.path("token").asText()));
+        assertFalse(capturedLogs.contains(newCsrf.path("token").asText()));
+        assertFalse(capturedLogs.contains(password));
     }
 
     @Test

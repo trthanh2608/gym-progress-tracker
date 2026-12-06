@@ -256,4 +256,64 @@ class TrustedProxySecurityTest {
                         .hasRootCauseMessage(
                                 "server.forward-headers-strategy must remain 'none'; use gym.security.proxy.* for verified proxy trust."));
     }
+
+    @Test
+    void cidrAllowlistMatchesInsideRangeRejectsOutsideAndFailsClosedOnMalformedCidrs() throws Exception {
+        TrustedProxyProperties cidrProps = new TrustedProxyProperties();
+        cidrProps.setMode(TrustedProxyProperties.Mode.TRUSTED_PROXY);
+        cidrProps.setTrustedProxies(List.of("10.20.0.0/24", "fd00::/8", "::ffff:127.0.0.1"));
+        cidrProps.setAllowedHosts(List.of("tracker.internal.test"));
+        cidrProps.setRequireTrustedProxy(true);
+        cidrProps.setSharedSecret(PROXY_SECRET);
+        cidrProps.setTrustedProto("https");
+
+        TrustedProxyProperties.ValidatedConfig validated = cidrProps.validateAndResolve();
+        assertTrue(validated.isTrustedProxy("10.20.0.42"));
+        assertTrue(validated.isTrustedProxy("fd12:3456::1"));
+        assertTrue(validated.isTrustedProxy("::ffff:127.0.0.1"));
+        assertTrue(validated.isTrustedProxy("127.0.0.1"));
+        assertFalse(validated.isTrustedProxy("10.20.1.42"));
+        assertFalse(validated.isTrustedProxy("fe80::1"));
+
+        TrustedProxyFilter filter = new TrustedProxyFilter(validated);
+        org.springframework.mock.web.MockHttpServletRequest inRangeReq =
+                new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/health/live");
+        inRangeReq.setRemoteAddr("10.20.0.55");
+        inRangeReq.addHeader("Host", "tracker.internal.test");
+        inRangeReq.addHeader("X-Forwarded-Proto", "https");
+        inRangeReq.addHeader("X-Forwarded-Host", "tracker.internal.test");
+        inRangeReq.addHeader("X-Forwarded-For", "192.0.2.88, 203.0.113.15, 10.20.0.99");
+        inRangeReq.addHeader(TrustedProxyFilter.PROXY_SECRET_HEADER, PROXY_SECRET);
+        org.springframework.mock.web.MockHttpServletResponse inRangeRes =
+                new org.springframework.mock.web.MockHttpServletResponse();
+        filter.doFilter(inRangeReq, inRangeRes, (wrappedReq, wrappedRes) ->
+                assertEquals("203.0.113.15", wrappedReq.getRemoteAddr()));
+        assertEquals(200, inRangeRes.getStatus());
+
+        org.springframework.mock.web.MockHttpServletRequest outsideRangeReq =
+                new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/health/live");
+        outsideRangeReq.setRemoteAddr("10.20.1.55");
+        outsideRangeReq.addHeader("Host", "tracker.internal.test");
+        outsideRangeReq.addHeader("X-Forwarded-Proto", "https");
+        outsideRangeReq.addHeader("X-Forwarded-Host", "tracker.internal.test");
+        outsideRangeReq.addHeader("X-Forwarded-For", "203.0.113.15");
+        outsideRangeReq.addHeader(TrustedProxyFilter.PROXY_SECRET_HEADER, PROXY_SECRET);
+        org.springframework.mock.web.MockHttpServletResponse outsideRangeRes =
+                new org.springframework.mock.web.MockHttpServletResponse();
+        filter.doFilter(outsideRangeReq, outsideRangeRes, (wrappedReq, wrappedRes) ->
+                fail("Untrusted peer outside CIDR must not invoke filter chain"));
+        assertEquals(403, outsideRangeRes.getStatus());
+
+        for (String badCidr : List.of(
+                "0.0.0.0/0", "::/0", "0.0.0.0/8", "10.0.0.5/24",
+                "10.0.0.0/33", "10.0.0.0/-1", "10.0.0.0/abc", "fd00::/129",
+                "proxy.internal/24", "10.0.0.0/24/8", "10.0.0.0 /24")) {
+            TrustedProxyProperties invalid = new TrustedProxyProperties();
+            invalid.setMode(TrustedProxyProperties.Mode.TRUSTED_PROXY);
+            invalid.setTrustedProxies(List.of(badCidr));
+            invalid.setAllowedHosts(List.of("tracker.internal.test"));
+            assertThrows(IllegalStateException.class, invalid::validateAndResolve,
+                    "Expected malformed CIDR rejection for: " + badCidr);
+        }
+    }
 }

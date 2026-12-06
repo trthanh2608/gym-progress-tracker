@@ -6,12 +6,17 @@ server:
       timeout: 30m
       tracking-modes: cookie
       cookie:
+        name: JSESSIONID
+        path: /
         http-only: true
         secure: true
         same-site: lax
 
 gym:
   security:
+    cors:
+      allowed-origins:
+        - http://localhost:5173
     rate-limit:
       enabled: true
       max-entries-per-endpoint: 10000

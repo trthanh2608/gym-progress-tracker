@@ -55,7 +55,7 @@ public class TrustedProxyFilter extends OncePerRequestFilter {
         }
 
         String peerIp = TrustedProxyProperties.parseIpLiteral(request.getRemoteAddr());
-        boolean trustedPeer = peerIp != null && config.trustedProxies().contains(peerIp) && secretMatches(request);
+        boolean trustedPeer = peerIp != null && config.isTrustedProxy(peerIp) && secretMatches(request);
 
         if (!trustedPeer) {
             if (config.requireTrustedProxy()) {
@@ -183,7 +183,7 @@ public class TrustedProxyFilter extends OncePerRequestFilter {
             if (firstValid == null) {
                 firstValid = ip;
             }
-            if (!config.trustedProxies().contains(ip)) {
+            if (!config.isTrustedProxy(ip)) {
                 return ip;
             }
         }

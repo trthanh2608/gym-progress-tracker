@@ -54,6 +54,14 @@ class DemoDatabaseConfigTest {
                 .run(app -> assertThat(app.getStartupFailure()).hasRootCauseMessage("Unsafe demo profile or datasource override."));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"cutover", "private-prod"})
+    void refusesCombiningDemoWithCutoverOrPrivateProd(String extraProfile) {
+        demo().withPropertyValues("spring.profiles.active=demo," + extraProfile)
+                .run(app -> assertThat(app.getStartupFailure())
+                        .hasRootCauseMessage("Unsafe demo profile or datasource override."));
+    }
+
     @Test
     void rejectsAlternateHibernateSchemaGenerationSettings() {
         var customizer = new DemoDatabaseConfig().demoSchemaValidation();

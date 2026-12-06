@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -15,7 +16,7 @@ import java.util.regex.Pattern;
  * Explicit, fail-closed reverse-proxy trust configuration.
  *
  * <p>By default ({@link Mode#DIRECT}), all client-supplied forwarding headers are ignored.
- * {@link Mode#TRUSTED_PROXY} requires an explicit list of trusted proxy IP literals and
+ * {@link Mode#TRUSTED_PROXY} requires an explicit list of trusted proxy IP/CIDR entries and
  * allowed hostnames, and fails startup if either is missing or unsafe.
  */
 @ConfigurationProperties(prefix = "gym.security.proxy")
@@ -102,21 +103,24 @@ public class TrustedProxyProperties {
                 throw new IllegalStateException(
                         "gym.security.proxy.shared-secret requires gym.security.proxy.mode=trusted-proxy.");
             }
-            return new ValidatedConfig(Mode.DIRECT, Set.of(), resolvedHosts, false, "", "https");
+            return new ValidatedConfig(Mode.DIRECT, Set.of(), List.of(), resolvedHosts, false, "", "https");
         }
 
         if (trustedProxies.isEmpty()) {
             throw new IllegalStateException(
-                    "Trusted proxy mode requires at least one explicit IP in gym.security.proxy.trusted-proxies.");
+                    "Trusted proxy mode requires at least one explicit IP or CIDR in gym.security.proxy.trusted-proxies.");
         }
         Set<String> resolvedProxies = new LinkedHashSet<>();
+        List<ProxyNetwork> resolvedNetworks = new ArrayList<>();
         for (String raw : trustedProxies) {
-            String canonical = parseIpLiteral(raw);
-            if (canonical == null || "0.0.0.0".equals(canonical) || "::".equals(canonical)) {
+            ProxyNetwork network = ProxyNetwork.parse(raw);
+            if (network == null) {
                 throw new IllegalStateException(
-                        "Invalid or wildcard IP in gym.security.proxy.trusted-proxies.");
+                        "Invalid or wildcard IP/CIDR in gym.security.proxy.trusted-proxies.");
             }
-            resolvedProxies.add(canonical);
+            if (resolvedProxies.add(network.canonical())) {
+                resolvedNetworks.add(network);
+            }
         }
 
         if (resolvedHosts.isEmpty()) {
@@ -137,6 +141,7 @@ public class TrustedProxyProperties {
         return new ValidatedConfig(
                 Mode.TRUSTED_PROXY,
                 Set.copyOf(resolvedProxies),
+                List.copyOf(resolvedNetworks),
                 Set.copyOf(resolvedHosts),
                 requireTrustedProxy,
                 sharedSecret,
@@ -172,7 +177,7 @@ public class TrustedProxyProperties {
     }
 
     /**
-     * Parses an IPv4 or IPv6 literal strictly without performing DNS lookups.
+     * Parses an IPv4 or IPv6 literal (including IPv4-mapped IPv6 addresses) strictly without performing DNS lookups.
      */
     public static String parseIpLiteral(String raw) {
         if (raw == null) {
@@ -184,6 +189,14 @@ public class TrustedProxyProperties {
         }
         if (candidate.startsWith("[") && candidate.endsWith("]")) {
             candidate = candidate.substring(1, candidate.length() - 1);
+        }
+        if (candidate.regionMatches(true, 0, "::ffff:", 0, 7)) {
+            String mapped = candidate.substring(7);
+            return IPV4_LITERAL.matcher(mapped).matches() ? parseIpLiteral(mapped) : null;
+        }
+        if (candidate.regionMatches(true, 0, "0:0:0:0:0:ffff:", 0, 15)) {
+            String mapped = candidate.substring(15);
+            return IPV4_LITERAL.matcher(mapped).matches() ? parseIpLiteral(mapped) : null;
         }
         boolean ipv4 = IPV4_LITERAL.matcher(candidate).matches();
         boolean ipv6 = !ipv4 && candidate.contains(":") && IPV6_LITERAL.matcher(candidate).matches();
@@ -205,12 +218,128 @@ public class TrustedProxyProperties {
         }
     }
 
+    public record ProxyNetwork(String canonical, byte[] networkAddress, int prefixLength) {
+
+        public static ProxyNetwork parse(String raw) {
+            if (raw == null) {
+                return null;
+            }
+            String candidate = raw.strip();
+            if (candidate.isEmpty() || candidate.length() > 64
+                    || candidate.chars().anyMatch(Character::isWhitespace)) {
+                return null;
+            }
+            String[] parts = candidate.split("/", -1);
+            if (parts.length == 1) {
+                String ip = parseIpLiteral(parts[0]);
+                if (ip == null || "0.0.0.0".equals(ip) || "::".equals(ip)) {
+                    return null;
+                }
+                byte[] address = toAddressBytes(ip);
+                if (address == null) {
+                    return null;
+                }
+                return new ProxyNetwork(ip, address, address.length * 8);
+            }
+            if (parts.length == 2) {
+                if (parts[0].contains("%")) {
+                    return null;
+                }
+                String ip = parseIpLiteral(parts[0]);
+                String prefixText = parts[1].strip();
+                if (ip == null || !prefixText.matches("^\\d{1,3}$")) {
+                    return null;
+                }
+                byte[] rawBytes = toAddressBytes(ip);
+                if (rawBytes == null) {
+                    return null;
+                }
+                int prefix = Integer.parseInt(prefixText);
+                int maxBits = rawBytes.length * 8;
+                if (prefix < 1 || prefix > maxBits) {
+                    return null;
+                }
+                byte[] masked = applyMask(rawBytes, prefix);
+                if (!Arrays.equals(rawBytes, masked) || isAllZero(masked)) {
+                    return null;
+                }
+                return new ProxyNetwork(ip + "/" + prefix, masked, prefix);
+            }
+            return null;
+        }
+
+        public boolean matches(String ipLiteral) {
+            String canonicalIp = parseIpLiteral(ipLiteral);
+            if (canonicalIp == null) {
+                return false;
+            }
+            byte[] candidate = toAddressBytes(canonicalIp);
+            if (candidate == null || candidate.length != networkAddress.length) {
+                return false;
+            }
+            int fullBytes = prefixLength / 8;
+            int remBits = prefixLength % 8;
+            for (int i = 0; i < fullBytes; i++) {
+                if (candidate[i] != networkAddress[i]) {
+                    return false;
+                }
+            }
+            if (remBits > 0) {
+                int bitMask = (0xFF << (8 - remBits)) & 0xFF;
+                return (candidate[fullBytes] & bitMask) == (networkAddress[fullBytes] & bitMask);
+            }
+            return true;
+        }
+
+        private static byte[] toAddressBytes(String canonicalIp) {
+            try {
+                return InetAddress.getByName(canonicalIp).getAddress();
+            } catch (UnknownHostException ignored) {
+                return null;
+            }
+        }
+
+        private static byte[] applyMask(byte[] raw, int prefixLength) {
+            byte[] masked = new byte[raw.length];
+            int fullBytes = prefixLength / 8;
+            int remBits = prefixLength % 8;
+            System.arraycopy(raw, 0, masked, 0, fullBytes);
+            if (remBits > 0) {
+                int bitMask = (0xFF << (8 - remBits)) & 0xFF;
+                masked[fullBytes] = (byte) (raw[fullBytes] & bitMask);
+            }
+            return masked;
+        }
+
+        private static boolean isAllZero(byte[] bytes) {
+            for (byte b : bytes) {
+                if (b != 0) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     public record ValidatedConfig(
             Mode mode,
             Set<String> trustedProxies,
+            List<ProxyNetwork> trustedProxyNetworks,
             Set<String> allowedHosts,
             boolean requireTrustedProxy,
             String sharedSecret,
             String trustedProto) {
+
+        public boolean isTrustedProxy(String ipLiteral) {
+            if (ipLiteral == null || trustedProxyNetworks.isEmpty()) {
+                return false;
+            }
+            for (ProxyNetwork network : trustedProxyNetworks) {
+                if (network.matches(ipLiteral)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 }

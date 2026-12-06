@@ -1,0 +1,75 @@
+server:
+  address: ${GYM_SERVER_ADDRESS:127.0.0.1}
+  port: ${GYM_SERVER_PORT:8080}
+  forward-headers-strategy: none
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+  servlet:
+    session:
+      timeout: ${GYM_SESSION_TIMEOUT:30m}
+      tracking-modes: cookie
+      cookie:
+        name: JSESSIONID
+        path: /
+        http-only: true
+        secure: true
+        same-site: lax
+
+gym:
+  logging:
+    dir: ${GYM_LOG_DIR:logs}
+    app:
+      max-file-size: ${GYM_LOG_APP_MAX_FILE_SIZE:10MB}
+      max-history: ${GYM_LOG_APP_MAX_HISTORY:30}
+      total-size-cap: ${GYM_LOG_APP_TOTAL_SIZE_CAP:500MB}
+    audit:
+      max-file-size: ${GYM_LOG_AUDIT_MAX_FILE_SIZE:10MB}
+      max-history: ${GYM_LOG_AUDIT_MAX_HISTORY:90}
+      total-size-cap: ${GYM_LOG_AUDIT_TOTAL_SIZE_CAP:1GB}
+  security:
+    cors:
+      allowed-origins: []
+    rate-limit:
+      enabled: true
+    proxy:
+      mode: trusted-proxy
+      trusted-proxies: ${GYM_PROXY_TRUSTED_PROXIES:}
+      allowed-hosts: ${GYM_PROXY_ALLOWED_HOSTS:}
+      require-trusted-proxy: true
+      shared-secret: ${GYM_PROXY_SHARED_SECRET:}
+      trusted-proto: https
+
+spring:
+  datasource:
+    # PrivateProdConfig builds the only permitted JDBC URL after validating all mandatory env vars.
+    url: jdbc:invalid:private-prod
+    username: ""
+    password: ""
+  jpa:
+    generate-ddl: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
+    defer-datasource-initialization: false
+  sql:
+    init:
+      mode: never
+  flyway:
+    enabled: false
+    baseline-on-migrate: false
+    clean-disabled: true
+
+logging:
+  level:
+    root: INFO
+    com.gymtracker: INFO
+    com.gymtracker.security.audit: INFO
+    org.hibernate.SQL: "OFF"
+    org.hibernate.orm.jdbc.bind: "OFF"
+    org.hibernate.orm.jdbc.extract: "OFF"
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
+    org.springframework.web: ERROR

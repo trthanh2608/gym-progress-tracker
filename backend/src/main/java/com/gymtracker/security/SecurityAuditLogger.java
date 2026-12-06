@@ -23,7 +23,6 @@ public class SecurityAuditLogger {
 
     public static final String LOGGER_NAME = "com.gymtracker.security.audit";
 
-    private static final Logger AUDIT_LOG = LoggerFactory.getLogger(LOGGER_NAME);
     private static final int MAX_SAFE_TOKEN_LEN = 64;
 
     public enum Event {
@@ -40,6 +39,7 @@ public class SecurityAuditLogger {
         TRUSTED_PROXY_REJECTED
     }
 
+    private final Logger auditLog;
     private final Clock clock;
     private final byte[] clientHashSalt;
 
@@ -48,7 +48,12 @@ public class SecurityAuditLogger {
     }
 
     public SecurityAuditLogger(Clock clock) {
+        this(clock, LoggerFactory.getLogger(LOGGER_NAME));
+    }
+
+    SecurityAuditLogger(Clock clock, Logger auditLog) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.auditLog = Objects.requireNonNull(auditLog, "auditLog must not be null");
         this.clientHashSalt = new byte[32];
         new SecureRandom().nextBytes(this.clientHashSalt);
     }
@@ -103,20 +108,32 @@ public class SecurityAuditLogger {
     }
 
     private void logInfo(Event event, HttpServletRequest request, Map<String, Object> extra) {
-        if (AUDIT_LOG.isInfoEnabled()) {
-            AUDIT_LOG.info(formatRecord(event, "INFO", request, extra));
+        try {
+            if (auditLog.isInfoEnabled()) {
+                auditLog.info(formatRecord(event, "INFO", request, extra));
+            }
+        } catch (RuntimeException ignored) {
+            // Logging failures must never break authentication or leak sensitive data.
         }
     }
 
     private void logWarn(Event event, HttpServletRequest request, Map<String, Object> extra) {
-        if (AUDIT_LOG.isWarnEnabled()) {
-            AUDIT_LOG.warn(formatRecord(event, "WARN", request, extra));
+        try {
+            if (auditLog.isWarnEnabled()) {
+                auditLog.warn(formatRecord(event, "WARN", request, extra));
+            }
+        } catch (RuntimeException ignored) {
+            // Logging failures must never break authentication or leak sensitive data.
         }
     }
 
     private void logError(Event event, HttpServletRequest request, Map<String, Object> extra) {
-        if (AUDIT_LOG.isErrorEnabled()) {
-            AUDIT_LOG.error(formatRecord(event, "ERROR", request, extra));
+        try {
+            if (auditLog.isErrorEnabled()) {
+                auditLog.error(formatRecord(event, "ERROR", request, extra));
+            }
+        } catch (RuntimeException ignored) {
+            // Logging failures must never break authentication or leak sensitive data.
         }
     }
 

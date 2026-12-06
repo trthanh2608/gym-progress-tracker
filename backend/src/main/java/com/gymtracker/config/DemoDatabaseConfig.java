@@ -59,7 +59,7 @@ public class DemoDatabaseConfig {
     }
 
     private static void verifyProfile(Environment env) {
-        if (env.acceptsProfiles(Profiles.of("cutover"))
+        if (env.acceptsProfiles(Profiles.of("cutover", "private-prod"))
                 || !"jdbc:invalid:demo".equals(env.getProperty("spring.datasource.url"))
                 || !env.getProperty("spring.datasource.username", "").isEmpty()
                 || !env.getProperty("spring.datasource.password", "").isEmpty()

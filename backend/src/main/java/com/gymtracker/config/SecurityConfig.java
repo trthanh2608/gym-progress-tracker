@@ -3,6 +3,7 @@ package com.gymtracker.config;
 import com.gymtracker.security.AuthRateLimitFilter;
 import com.gymtracker.security.AuthRateLimitProperties;
 import com.gymtracker.security.AuthRateLimiter;
+import com.gymtracker.security.CorsProperties;
 import com.gymtracker.security.InMemoryAuthRateLimiter;
 import com.gymtracker.security.LoginAuthenticationProvider;
 import com.gymtracker.security.SecurityAuditLogger;
@@ -41,7 +42,7 @@ import java.util.List;
 
 @Configuration
 @Import(CorsConfig.class)
-@EnableConfigurationProperties({AuthRateLimitProperties.class, TrustedProxyProperties.class})
+@EnableConfigurationProperties({AuthRateLimitProperties.class, TrustedProxyProperties.class, CorsProperties.class})
 public class SecurityConfig {
 
     public static final String API_CONTENT_SECURITY_POLICY =
