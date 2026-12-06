@@ -383,6 +383,48 @@ class TrackerPersistenceIT {
                 .andExpect(jsonPath("$[0].sets[0].reps").value(12));
     }
 
+    @Test
+    void emptyOwnedWorkoutCanBeDeletedWhilePreservingUnrelatedRecordsAndEnforcingOwnership() throws Exception {
+        WorkoutLog aliceEmpty = workouts.save(new WorkoutLog(alice, exercise, EARLIER));
+        ExerciseSet aliceNonemptySet = saveSet(alice, LATER, 40.5);
+        ExerciseSet bobSet = saveSet(bob, LATER, 60.5);
+
+        // Nonempty workout cannot be deleted (409)
+        mvc.perform(delete("/api/workout-logs/{id}", aliceNonemptySet.getWorkoutLog().getId())
+                        .with(sessionUser(principal(alice))).with(csrf()))
+                .andExpect(status().isConflict());
+
+        // Bob cannot delete Alice's empty workout (404)
+        mvc.perform(delete("/api/workout-logs/{id}", aliceEmpty.getId())
+                        .with(sessionUser(principal(bob))).with(csrf()))
+                .andExpect(status().isNotFound());
+
+        // Missing CSRF is rejected (403)
+        mvc.perform(delete("/api/workout-logs/{id}", aliceEmpty.getId())
+                        .with(sessionUser(principal(alice))))
+                .andExpect(status().isForbidden());
+        assertThat(workouts.existsById(aliceEmpty.getId())).isTrue();
+
+        // Owner deletes empty workout with CSRF -> 204, leaving unrelated workouts/sets intact
+        mvc.perform(delete("/api/workout-logs/{id}", aliceEmpty.getId())
+                        .with(sessionUser(principal(alice))).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertThat(workouts.existsById(aliceEmpty.getId())).isFalse();
+        assertThat(workouts.existsById(aliceNonemptySet.getWorkoutLog().getId())).isTrue();
+        assertThat(sets.existsById(aliceNonemptySet.getId())).isTrue();
+        assertThat(workouts.existsById(bobSet.getWorkoutLog().getId())).isTrue();
+        assertThat(sets.existsById(bobSet.getId())).isTrue();
+        mvc.perform(get("/api/workout-logs").with(sessionUser(principal(alice))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(aliceNonemptySet.getWorkoutLog().getId()));
+        mvc.perform(get("/api/workout-logs/history").with(sessionUser(principal(alice))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(aliceNonemptySet.getWorkoutLog().getId()));
+    }
+
     private ExerciseSet saveSet(User owner, LocalDate date, double weight) {
         WorkoutLog workout = workouts.save(new WorkoutLog(owner, exercise, date));
         return sets.save(new ExerciseSet(workout, 1, weight, 8));

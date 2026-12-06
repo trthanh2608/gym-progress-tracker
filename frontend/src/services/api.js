@@ -230,6 +230,18 @@ export async function createWorkoutLog(workoutLog, { signal } = {}) {
   return request.json(response)
 }
 
+export async function deleteWorkoutLog(id, { signal } = {}) {
+  const response = await privateRequest(signal).fetch(`/workout-logs/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+
+  if (response.status === 409) {
+    throw new Error('This workout cannot be deleted because it still contains sets. Refresh and try again.')
+  }
+  await checkWorkoutMutation(response, 'delete', 'workout')
+  // DELETE returns no body (204 No Content)
+}
+
 export async function createExerciseSet(exerciseSet, { signal } = {}) {
   const request = privateRequest(signal)
   const response = await request.fetch('/exercise-sets', {

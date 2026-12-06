@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { getWorkoutHistory } from '../services/api'
 import { normalizeWorkoutHistory } from '../utils/workoutHistory'
+import WorkoutDeleteDialog from './WorkoutDeleteDialog'
 import WorkoutSetDialog from './WorkoutSetDialog'
 
 const SUCCESS_MESSAGES = {
   add: 'Set added.',
   edit: 'Set updated.',
   delete: 'Set deleted.',
+  'delete-workout': 'Workout deleted.',
 }
 
-function WorkoutHistory({ refreshKey, onSetChanged }) {
+function WorkoutHistory({ refreshKey, onSetChanged, onWorkoutDeleted }) {
   const headingRef = useRef(null)
   const [workouts, setWorkouts] = useState([])
   const [loading, setLoading] = useState(true)
@@ -61,7 +63,11 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
     setAction(null)
     setNotice(SUCCESS_MESSAGES[completed.mode] ?? 'Workout updated.')
     setLocalRefreshKey((prev) => prev + 1)
-    onSetChanged?.(completed.workout.exerciseId)
+    if (completed.mode === 'delete-workout') {
+      onWorkoutDeleted?.(completed.workout.exerciseId)
+    } else {
+      onSetChanged?.(completed.workout.exerciseId)
+    }
     headingRef.current?.focus()
   }
 
@@ -92,14 +98,26 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
                       <span className="workout-item-date">{workout.workoutDate}</span>
                     </div>
                     {canAddSet && (
-                      <button
-                        type="button"
-                        className="log-action"
-                        aria-label={`Add set to ${workoutLabel}`}
-                        onClick={(event) => openDialog('add', workout, null, event.currentTarget)}
-                      >
-                        Add Set
-                      </button>
+                      <div className="log-entry-actions">
+                        <button
+                          type="button"
+                          className="log-action"
+                          aria-label={`Add set to ${workoutLabel}`}
+                          onClick={(event) => openDialog('add', workout, null, event.currentTarget)}
+                        >
+                          Add Set
+                        </button>
+                        {workout.sets.length === 0 && (
+                          <button
+                            type="button"
+                            className="log-action log-action--danger"
+                            aria-label={`Delete workout ${workoutLabel}`}
+                            onClick={(event) => openDialog('delete-workout', workout, null, event.currentTarget)}
+                          >
+                            Delete Workout
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -159,14 +177,22 @@ function WorkoutHistory({ refreshKey, onSetChanged }) {
       )}
 
       {action && (
-        <WorkoutSetDialog
-          workout={action.workout}
-          set={action.set}
-          mode={action.mode}
-          isLastSet={action.mode === 'delete' && action.workout.sets.length === 1}
-          onDismiss={dismissDialog}
-          onSuccess={finishMutation}
-        />
+        action.mode === 'delete-workout' ? (
+          <WorkoutDeleteDialog
+            workout={action.workout}
+            onDismiss={dismissDialog}
+            onSuccess={finishMutation}
+          />
+        ) : (
+          <WorkoutSetDialog
+            workout={action.workout}
+            set={action.set}
+            mode={action.mode}
+            isLastSet={action.mode === 'delete' && action.workout.sets.length === 1}
+            onDismiss={dismissDialog}
+            onSuccess={finishMutation}
+          />
+        )
       )}
 
       <style>{`

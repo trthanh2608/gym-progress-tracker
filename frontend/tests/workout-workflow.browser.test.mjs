@@ -12,7 +12,11 @@ async function workoutWorkflowScenario(mode) {
   let nextSetId = 100
   let networkFailNext = false
   let ownershipFailNext = false
+  let forbiddenNext = false
+  let conflictNext = false
   let expireNext = false
+  let deferredWorkoutDelete = null
+  let deleteWorkoutCalls = 0
   const postPayloads = []
 
   const json = (data, status = 200) => new Response(JSON.stringify(data), {
@@ -71,6 +75,14 @@ async function workoutWorkflowScenario(mode) {
       ownershipFailNext = false
       return json({ status: 404, message: 'Workout log not found' }, 404)
     }
+    if (forbiddenNext) {
+      forbiddenNext = false
+      return json({ status: 403, message: 'Access denied or invalid CSRF token' }, 403)
+    }
+    if (conflictNext) {
+      conflictNext = false
+      return json({ status: 409, message: 'Workout cannot be deleted while dependent records exist' }, 409)
+    }
     if (expireNext) {
       expireNext = false
       return json({ status: 401, message: 'Authentication required' }, 401)
@@ -119,6 +131,24 @@ async function workoutWorkflowScenario(mode) {
       return new Response(null, { status: 204 })
     }
 
+    if (path.startsWith('/api/workout-logs/') && method === 'DELETE') {
+      deleteWorkoutCalls++
+      const workoutId = Number(path.split('/').at(-1))
+      const finishDelete = () => {
+        if (sets.some(s => s.workoutLogId === workoutId)) return json({}, 409)
+        const idx = workouts.findIndex(w => w.id === workoutId)
+        if (idx === -1) return json({}, 404)
+        workouts.splice(idx, 1)
+        return new Response(null, { status: 204 })
+      }
+      if (deferredWorkoutDelete) {
+        const resolve = deferredWorkoutDelete
+        deferredWorkoutDelete = null
+        return new Promise(done => { resolve.finish = () => done(finishDelete()) })
+      }
+      return finishDelete()
+    }
+
     throw new Error('Unexpected API call: ' + method + ' ' + path)
   }
 
@@ -159,6 +189,47 @@ async function workoutWorkflowScenario(mode) {
     return
   }
 
+  if (mode === 'delete-workout-errors') {
+    change('#exercise', '1')
+    change('#workoutDate', '2026-11-16')
+    change('#weight', '60.5')
+    change('#reps', '8')
+    find('.workout-form').requestSubmit()
+    await waitFor(() => all('.workout-set-row').length === 1, 'initial workout')
+
+    // Delete the set so Delete Workout appears
+    all('.workout-set-row')[0].querySelectorAll('button')[1].click()
+    await waitFor(() => find('.workout-set-dialog .log-action--danger'), 'delete set dialog')
+    find('.workout-set-dialog .log-action--danger').click()
+    await waitFor(() => text('.workout-history-section').includes('No sets recorded yet.'), 'empty workout')
+
+    const deleteWorkoutBtn = [...all('.workout-item-header button')].find(b => b.textContent.trim() === 'Delete Workout')
+    check(deleteWorkoutBtn, 'Delete Workout button missing on empty workout')
+    deleteWorkoutBtn.click()
+    await waitFor(() => find('.workout-delete-dialog'), 'delete workout dialog')
+
+    // 403, 404, 409, and network failures keep the workout card visible and allow retry
+    for (const [trigger, expected] of [
+      [() => { forbiddenNext = true }, 'Could not verify this request'],
+      [() => { ownershipFailNext = true }, 'no longer available'],
+      [() => { conflictNext = true }, 'still contains sets'],
+      [() => { networkFailNext = true }, 'Could not reach the server'],
+    ]) {
+      trigger()
+      find('.workout-delete-dialog .log-action--danger').click()
+      await waitFor(() => text('.workout-delete-dialog [role="alert"]').includes(expected),
+        'error feedback: ' + expected)
+      check(all('.workout-history-item').length === 1, 'Failed delete removed workout card')
+    }
+
+    // 401 session expiration exits cleanly
+    expireNext = true
+    find('.workout-delete-dialog .log-action--danger').click()
+    await waitFor(() => find('#login-title') && text('.auth-card').includes('session has expired'),
+      'session expiry from delete workout dialog')
+    return
+  }
+
   // 1. Fractional reps (2.5), 0, and -3 on WorkoutForm show inline validation, preserve inputs, and never submit.
   change('#exercise', '1')
   change('#workoutDate', '2026-11-16')
@@ -172,13 +243,15 @@ async function workoutWorkflowScenario(mode) {
     check(postPayloads.length === 0, 'Invalid form submitted API request')
   }
 
-  // 2. Valid integer reps and decimal weight submit exact values.
+  // 2. Valid integer reps and decimal weight submit exact values; Delete Workout is hidden while sets exist.
   change('#reps', '12')
   find('.workout-form').requestSubmit()
   await waitFor(() => all('.workout-history-item').length === 1 && all('.workout-set-row').length === 1,
     'created workout in history')
   check(postPayloads[0].weight === 23.5 && postPayloads[0].reps === 12, 'Exact weight/reps were not sent')
   check(text('.dashboard-card .dashboard-value') === '1', 'Dashboard count mismatch')
+  check(!all('.workout-item-header button').some(b => b.textContent.trim() === 'Delete Workout'),
+    'Delete Workout must not be offered on nonempty workout')
 
   // 3. Add a 2nd set via WorkoutSetDialog, first checking fractional 2.5 rejection in dialog.
   const addBtn = find('.workout-item-header button')
@@ -243,10 +316,62 @@ async function workoutWorkflowScenario(mode) {
   await new Promise(resolve => setTimeout(resolve, 40))
   const list = find('.workout-history-list')
   check(list.scrollWidth <= list.clientWidth, 'Workout history overflows horizontally at 320px mobile width')
+
+  // 8. Delete the remaining set, test Cancel & Escape on Delete Workout, then Confirm Delete with duplicate-click guard.
+  all('.workout-set-row')[0].querySelectorAll('button')[1].click()
+  await waitFor(() => find('.workout-set-dialog .log-action--danger'), 'delete final set dialog')
+  find('.workout-set-dialog .log-action--danger').click()
+  await waitFor(() => text('.workout-history-section').includes('No sets recorded yet.'), 'empty workout state again')
+
+  const findDeleteWorkoutBtn = () => all('.workout-item-header button')
+    .find(b => b.textContent.trim() === 'Delete Workout')
+  check(findDeleteWorkoutBtn(), 'Delete Workout button should appear on empty workout')
+
+  // Cancel preserves workout and restores focus
+  findDeleteWorkoutBtn().focus()
+  findDeleteWorkoutBtn().click()
+  await waitFor(() => find('.workout-delete-dialog'), 'delete workout confirmation dialog')
+  check(text('.workout-delete-dialog').includes('permanently remove the entire workout record'),
+    'Delete workout explanation missing')
+  find('.workout-delete-dialog .log-action').click()
+  await waitFor(() => !find('.workout-delete-dialog'), 'dialog dismissed via Cancel')
+  check(document.activeElement === findDeleteWorkoutBtn(), 'Focus did not return to Delete Workout button')
+  check(deleteWorkoutCalls === 0 && all('.workout-history-item').length === 1, 'Cancel mutated workout')
+
+  // Escape preserves workout and restores focus
+  findDeleteWorkoutBtn().click()
+  await waitFor(() => find('.workout-delete-dialog'), 'delete workout dialog for Escape')
+  find('.workout-delete-dialog').dispatchEvent(new Event('cancel', { cancelable: true }))
+  await waitFor(() => !find('.workout-delete-dialog'), 'dialog dismissed via Escape')
+  check(document.activeElement === findDeleteWorkoutBtn(), 'Focus did not return after Escape')
+  check(deleteWorkoutCalls === 0, 'Escape mutated workout')
+
+  // Confirm Delete disables duplicate clicks and synchronizes History & Dashboard
+  const hold = {}
+  deferredWorkoutDelete = hold
+  findDeleteWorkoutBtn().click()
+  await waitFor(() => find('.workout-delete-dialog .log-action--danger'), 'confirm delete workout button')
+  const confirmBtn = find('.workout-delete-dialog .log-action--danger')
+  confirmBtn.click()
+  confirmBtn.click()
+  await waitFor(() => hold.finish, 'in-flight DELETE /api/workout-logs')
+  check(confirmBtn.disabled, 'Confirm Delete button was not disabled while deleting')
+  check(deleteWorkoutCalls === 1, 'Duplicate clicks triggered multiple DELETE requests')
+  hold.finish()
+
+  await waitFor(() =>
+    all('.workout-history-item').length === 0 &&
+    text('.workout-history-section').includes('No workouts logged yet.') &&
+    text('.workout-history-section').includes('Workout deleted.') &&
+    text('.dashboard-card .dashboard-value') === '0',
+    'empty history and decremented dashboard after workout delete')
 }
 
-test('browser workout workflow validates integer reps, keeps empty workouts, supports multi-set add/edit/delete, keyboard & mobile',
+test('browser workout workflow validates integer reps, keeps empty workouts, supports multi-set add/edit/delete, empty workout deletion, keyboard & mobile',
   { skip: !chrome }, () => runBrowserScenario(workoutWorkflowScenario, 'workflow'))
 
 test('browser workout dialogs handle network errors, 404 ownership errors, and 401 session expiration',
   { skip: !chrome }, () => runBrowserScenario(workoutWorkflowScenario, 'errors-and-expiry'))
+
+test('browser delete workout dialog handles 403, 404, 409, network failures, and 401 session expiration',
+  { skip: !chrome }, () => runBrowserScenario(workoutWorkflowScenario, 'delete-workout-errors'))

@@ -55,6 +55,11 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
     refreshProgress(exerciseId)
   }
 
+  const handleWorkoutDeleted = (exerciseId) => {
+    workouts.refresh()
+    refreshProgress(exerciseId)
+  }
+
   return (
     <div className="app-container">
       <Header user={user} onLogout={onLogout} loggingOut={loggingOut} logoutError={logoutError} />
@@ -78,7 +83,8 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
 
       <WorkoutForm onWorkoutAdded={handleWorkoutAdded} />
 
-      <WorkoutHistory refreshKey={workoutRefreshKey} onSetChanged={refreshProgress} />
+      <WorkoutHistory refreshKey={workoutRefreshKey} onSetChanged={refreshProgress}
+        onWorkoutDeleted={handleWorkoutDeleted} />
 
       <BodyWeightForm onWeightAdded={bodyWeights.refresh} />
 

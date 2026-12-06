@@ -108,10 +108,12 @@ async function scenario() {
     document.querySelector('.workout-history-item')?.textContent.includes('Barbell Back Squat') &&
     document.querySelector('.workout-history-item')?.textContent.includes('23.5') && totalWorkouts() === '1')
 
-  const workouts = await api('/workout-logs')
+  let workouts = await api('/workout-logs')
   let sets = await api('/exercise-sets')
   check(workouts.length === 1 && sets.length === 1, 'Expected one workout and one initial set')
   check(sets[0].weight === 23.5 && sets[0].reps === 8 && sets[0].setNumber === 1, 'Initial set values changed')
+  check(![...document.querySelectorAll('.workout-item-header button')].some(b => b.textContent.trim() === 'Delete Workout'),
+    'Delete Workout must be hidden while sets exist')
 
   // Add a 2nd set to the existing workout via the UI dialog.
   document.querySelector('.workout-item-header button').click()
@@ -156,6 +158,18 @@ async function scenario() {
     document.querySelector('.workout-history-section')?.textContent.includes('No sets recorded yet.') &&
     totalWorkouts() === '1')
 
+  // Verify Delete Workout appears on empty workout, Cancel preserves it, then test re-adding a set and deleting the empty workout.
+  const findDeleteWorkoutButton = () => [...document.querySelectorAll('.workout-item-header button')]
+    .find(b => b.textContent.trim() === 'Delete Workout')
+  check(findDeleteWorkoutButton(), 'Delete Workout button did not appear on empty workout')
+  findDeleteWorkoutButton().click()
+  await waitFor('delete workout confirmation dialog', () => document.querySelector('.workout-delete-dialog'))
+  document.querySelector('.workout-delete-dialog .log-action').click()
+  await waitFor('delete workout dialog cancelled', () => !document.querySelector('.workout-delete-dialog'))
+  check(document.querySelectorAll('.workout-history-item').length === 1 && totalWorkouts() === '1',
+    'Cancelling Delete Workout removed the workout')
+  check((await api('/workout-logs')).length === 1, 'Workout was deleted after Cancel')
+
   // Add a new set to the empty workout.
   document.querySelector('.workout-item-header button').click()
   await waitFor('add set to empty workout', () => document.querySelector('.workout-set-dialog input[name="weight"]'))
@@ -166,9 +180,34 @@ async function scenario() {
     document.querySelectorAll('.workout-set-row').length === 1 &&
     document.querySelector('.workout-history-section')?.textContent.includes('30.5'))
 
+  // Delete that set again, then Confirm Delete Workout and verify History & Dashboard update to 0.
+  document.querySelectorAll('.workout-set-row')[0].querySelectorAll('button')[1].click()
+  await waitFor('delete set dialog before empty workout delete', () => document.querySelector('.workout-set-dialog .log-action--danger'))
+  document.querySelector('.workout-set-dialog .log-action--danger').click()
+  await waitFor('empty workout ready for deletion', () => findDeleteWorkoutButton())
+  findDeleteWorkoutButton().click()
+  await waitFor('delete workout confirm dialog', () => document.querySelector('.workout-delete-dialog .log-action--danger'))
+  document.querySelector('.workout-delete-dialog .log-action--danger').click()
+  await waitFor('deleted empty workout removed from history and dashboard', () =>
+    document.querySelectorAll('.workout-history-item').length === 0 &&
+    document.querySelector('.workout-history-section')?.textContent.includes('No workouts logged yet') &&
+    totalWorkouts() === '0')
+  check((await api('/workout-logs')).length === 0, 'Workout still exists in /api/workout-logs after deletion')
+  check((await api('/workout-logs/history')).length === 0, 'Workout still exists in /api/workout-logs/history after deletion')
+
+  // Re-create a workout for Account A so Account B ownership checks verify real persisted records.
+  fill('exercise', String(squat.id))
+  fill('workoutDate', '2026-01-15')
+  fill('weight', '30.5')
+  fill('reps', '10')
+  click('Submit Workout')
+  await waitFor('re-created workout for ownership checks', () =>
+    document.querySelectorAll('.workout-set-row').length === 1 && totalWorkouts() === '1')
+
+  workouts = await api('/workout-logs')
   sets = await api('/exercise-sets')
-  check(sets.length === 1 && sets[0].weight === 30.5 && sets[0].reps === 10 && sets[0].setNumber === 1,
-    'Unexpected set after re-adding to empty workout')
+  check(workouts.length === 1 && sets.length === 1 && sets[0].weight === 30.5 && sets[0].reps === 10 && sets[0].setNumber === 1,
+    'Unexpected workout/set before Account B ownership checks')
   check((await api('/exercises/' + squat.id + '/progress')).length === 1, 'Owner did not see progress')
   await signOut()
 
@@ -182,6 +221,11 @@ async function scenario() {
   }
   await api('/workout-logs/' + workouts[0].id, 404)
   await api('/exercise-sets/' + sets[0].id, 404)
+  const foreignDeleteWorkout = await fetch('/api/workout-logs/' + workouts[0].id, {
+    method: 'DELETE',
+    headers: { ...(await csrfHeader()) },
+  })
+  check(foreignDeleteWorkout.status === 404, 'Account B must get 404 when deleting Account A workout')
   const foreignAdd = await fetch('/api/exercise-sets', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await csrfHeader()) },

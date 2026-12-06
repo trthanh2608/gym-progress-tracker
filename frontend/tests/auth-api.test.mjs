@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  createBodyWeightLog, createNutritionLog, createWorkoutLog, deleteExerciseSet,
+  createBodyWeightLog, createNutritionLog, createWorkoutLog, deleteExerciseSet, deleteWorkoutLog,
   getBodyWeightLogs, getCurrentUser, getExerciseProgress, getExercises, getNutritionLogs, getWorkoutHistory,
   login, logout, register, startTrackerSession, updateExerciseSet,
 } from '../src/services/api.js'
@@ -362,4 +362,62 @@ test('malformed CSRF payload fails safely without posting credentials', async (t
   const fetch = t.mock.method(globalThis, 'fetch', async () => json({ unexpected: true }))
   await assert.rejects(login(credentials), /Unable to retrieve the security token/)
   assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('deleteWorkoutLog obtains fresh CSRF, includes credentials, and handles 204/403/404/409/network errors without retrying', async (t) => {
+  let step = 0
+  const calls = []
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/csrf')) return json({ headerName: 'X-CSRF-TOKEN', token: `csrf-${++step}` })
+    calls.push({ url, options })
+    if (calls.length === 1) return new Response(null, { status: 204 })
+    if (calls.length === 2) return json({}, 403)
+    if (calls.length === 3) return json({ message: 'Workout log not found' }, 404)
+    if (calls.length === 4) return json({ message: 'Workout cannot be deleted while dependent records exist' }, 409)
+    throw new TypeError('Network down')
+  })
+
+  assert.equal(await deleteWorkoutLog(10), undefined)
+  assert.equal(calls[0].url, `${base}/workout-logs/10`)
+  assert.equal(calls[0].options.method, 'DELETE')
+  assert.equal(calls[0].options.credentials, 'include')
+  assert.equal(calls[0].options.headers.get('X-CSRF-TOKEN'), 'csrf-1')
+
+  await assert.rejects(deleteWorkoutLog(10), /Could not verify this request/)
+  await assert.rejects(deleteWorkoutLog(10), /This workout is no longer available/)
+  await assert.rejects(deleteWorkoutLog(10), /still contains sets/)
+  await assert.rejects(deleteWorkoutLog(10), TypeError)
+  assert.equal(fetch.mock.callCount(), 10)
+})
+
+test('deleteWorkoutLog 401 expires the active tracker once and ignores stale responses after session switch', async (t) => {
+  const oldExpired = t.mock.fn()
+  const newExpired = t.mock.fn()
+  const stopOld = startTrackerSession(oldExpired)
+  t.after(stopOld)
+  const startedDelete = deferredResponse()
+  const deferredDelete = deferredResponse()
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', (url) => {
+    if (url.endsWith('/csrf')) return json({ headerName: 'X-CSRF-TOKEN', token: 'tok' })
+    calls++
+    if (calls === 1) {
+      startedDelete.resolve()
+      return deferredDelete.promise
+    }
+    return Promise.resolve(json({}, 401))
+  })
+
+  const pendingDelete = deleteWorkoutLog(10)
+  await startedDelete.promise
+  const stopNew = startTrackerSession(newExpired)
+  t.after(stopNew)
+  stopOld()
+  deferredDelete.resolve(new Response(null, { status: 204 }))
+  await assert.rejects(pendingDelete, { name: 'AbortError' })
+  assert.equal(oldExpired.mock.callCount(), 0)
+  assert.equal(newExpired.mock.callCount(), 0)
+
+  await assert.rejects(deleteWorkoutLog(10), { name: 'AbortError' })
+  assert.equal(newExpired.mock.callCount(), 1)
 })
