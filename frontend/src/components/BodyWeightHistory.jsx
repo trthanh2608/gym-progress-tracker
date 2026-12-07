@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import BodyWeightEntryDialog from './BodyWeightEntryDialog'
-import { bodyWeightLabel } from '../utils/logMeasurements'
+import { resolveLogDate } from '../utils/dashboardMetrics'
+import { bodyWeightLabel, isValidBodyWeight, parseNumericId } from '../utils/logMeasurements'
+import { summarizeBodyWeightHistory } from '../utils/sectionInsights'
 import './BodyWeightHistory.css'
 
 function BodyWeightHistory({ collection: { records: logs, loading, error, refresh } }) {
@@ -8,6 +10,12 @@ function BodyWeightHistory({ collection: { records: logs, loading, error, refres
   const retrying = useRef(false)
   const [action, setAction] = useState(null)
   const [notice, setNotice] = useState('')
+
+  const summary = useMemo(() => summarizeBodyWeightHistory(logs), [logs])
+  const duplicateCountByDate = useMemo(
+    () => new Map(summary.duplicateDates.map(({ date, count }) => [date, count])),
+    [summary.duplicateDates],
+  )
 
   useEffect(() => {
     if (!loading) {
@@ -67,29 +75,60 @@ function BodyWeightHistory({ collection: { records: logs, loading, error, refres
           <p className="status-message">No body weight records logged yet.</p>
         ) : (
           <ul className="body-weight-history-list">
-            {logs.map((item, index) => {
-              const label = item.logDate ? 'measurement for ' + item.logDate : 'undated measurement'
-              return (
-                <li key={item.id ?? `weight-${index}`} className="body-weight-history-item">
-                  <div className="weight-item-details">
-                    <span className="weight-item-date">{item.logDate ?? 'Date unavailable'}</span>
-                    <span className="weight-item-value"><strong>{bodyWeightLabel(item.weight)}</strong></span>
-                  </div>
-                  {item.id != null && (
-                    <div className="log-entry-actions">
-                      <button type="button" className="log-action" aria-label={'Edit ' + label}
-                        onClick={event => openDialog('edit', item, event.currentTarget)}>
-                        Edit
-                      </button>
-                      <button type="button" className="log-action log-action--danger" aria-label={'Delete ' + label}
-                        onClick={event => openDialog('delete', item, event.currentTarget)}>
-                        Delete
-                      </button>
+            {(() => {
+              const markedRepresentativeDates = new Set()
+              return logs.map((item, index) => {
+                const resolvedDate = resolveLogDate(item)
+                const label = resolvedDate ? 'measurement for ' + resolvedDate : 'undated measurement'
+                const duplicateCount = resolvedDate ? (duplicateCountByDate.get(resolvedDate) ?? 0) : 0
+                const representativeId = resolvedDate ? summary.latestIdsByDate[resolvedDate] : null
+                let isRepresentative = false
+                if (
+                  duplicateCount >= 2 &&
+                  representativeId != null &&
+                  isValidBodyWeight(item.weight) &&
+                  parseNumericId(item.id) === representativeId &&
+                  !markedRepresentativeDates.has(resolvedDate)
+                ) {
+                  markedRepresentativeDates.add(resolvedDate)
+                  isRepresentative = true
+                }
+
+                return (
+                  <li
+                    key={item.id != null ? `${item.id}-${index}` : `weight-${index}`}
+                    className="body-weight-history-item"
+                  >
+                    <div className="weight-item-details">
+                      <span className="weight-item-date">{resolvedDate ?? 'Date unavailable'}</span>
+                      <span className="weight-item-value"><strong>{bodyWeightLabel(item.weight)}</strong></span>
                     </div>
-                  )}
-                </li>
-              )
-            })}
+                    {duplicateCount >= 2 && (
+                      <div className="weight-item-badges">
+                        <span className="weight-item-badge">Multiple on date ({duplicateCount})</span>
+                        {isRepresentative && (
+                          <span className="weight-item-badge weight-item-badge--representative">
+                            Daily latest
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {item.id != null && (
+                      <div className="log-entry-actions">
+                        <button type="button" className="log-action" aria-label={'Edit ' + label}
+                          onClick={event => openDialog('edit', item, event.currentTarget)}>
+                          Edit
+                        </button>
+                        <button type="button" className="log-action log-action--danger" aria-label={'Delete ' + label}
+                          onClick={event => openDialog('delete', item, event.currentTarget)}>
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                )
+              })
+            })()}
           </ul>
         )
       )}

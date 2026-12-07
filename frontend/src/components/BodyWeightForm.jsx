@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createBodyWeightLog } from '../services/api'
 import { validateBodyWeightDraft } from '../utils/bodyWeightEdit'
-import { formatLocalCalendarDate } from '../utils/dashboardMetrics'
+import { parseCalendarDay } from '../utils/calendarDate'
+import { formatLocalCalendarDate, resolveLogDate } from '../utils/dashboardMetrics'
 import './BodyWeightForm.css'
 
-function BodyWeightForm({ onWeightAdded }) {
+function BodyWeightForm({ onWeightAdded, existingRecords = [] }) {
   const [weight, setWeight] = useState('')
   const [logDate, setLogDate] = useState(() => formatLocalCalendarDate())
   const [fieldErrors, setFieldErrors] = useState({})
@@ -13,6 +14,24 @@ function BodyWeightForm({ onWeightAdded }) {
   const [error, setError] = useState(null)
   const activeRequest = useRef(null)
   const mounted = useRef(true)
+
+  const existingCountForDate = useMemo(() => {
+    if (parseCalendarDay(logDate) === null || !Array.isArray(existingRecords)) {
+      return 0
+    }
+    let count = 0
+    for (const record of existingRecords) {
+      if (resolveLogDate(record) === logDate) {
+        count += 1
+      }
+    }
+    return count
+  }, [existingRecords, logDate])
+
+  const dateDescribedBy = [
+    fieldErrors.logDate ? 'measurement-date-error' : null,
+    existingCountForDate > 0 ? 'measurement-date-hint' : null,
+  ].filter(Boolean).join(' ') || undefined
 
   useEffect(() => {
     mounted.current = true
@@ -139,12 +158,19 @@ function BodyWeightForm({ onWeightAdded }) {
             className="form-control"
             disabled={submitting}
             aria-invalid={Boolean(fieldErrors.logDate)}
-            aria-describedby={fieldErrors.logDate ? 'measurement-date-error' : undefined}
+            aria-describedby={dateDescribedBy}
             required
           />
           {fieldErrors.logDate && (
             <p id="measurement-date-error" className="field-error-message" role="alert">
               {fieldErrors.logDate}
+            </p>
+          )}
+          {existingCountForDate > 0 && (
+            <p id="measurement-date-hint" className="field-hint-message">
+              {existingCountForDate === 1
+                ? `A measurement is already logged for ${logDate}. Saving will add another entry for this date.`
+                : `${existingCountForDate} measurements are already logged for ${logDate}. Saving will add another entry for this date.`}
             </p>
           )}
         </div>

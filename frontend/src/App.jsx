@@ -5,6 +5,7 @@ import WorkoutForm from './components/WorkoutForm'
 import WorkoutHistory from './components/WorkoutHistory'
 import BodyWeightForm from './components/BodyWeightForm'
 import BodyWeightHistory from './components/BodyWeightHistory'
+import BodyWeightSummary from './components/BodyWeightSummary'
 import NutritionForm from './components/NutritionForm'
 import NutritionHistory from './components/NutritionHistory'
 import DailyNutritionSummary from './components/DailyNutritionSummary'
@@ -105,7 +106,11 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
     if (activeSection === 'body-weight') {
       return (
         <div className="tracker-section-stack">
-          <BodyWeightForm onWeightAdded={bodyWeights.refresh} />
+          <BodyWeightForm
+            onWeightAdded={bodyWeights.refresh}
+            existingRecords={bodyWeights.records}
+          />
+          <BodyWeightSummary bodyWeights={bodyWeights} />
           <BodyWeightHistory collection={bodyWeights} />
         </div>
       )

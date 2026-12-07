@@ -28,6 +28,8 @@
   flex-direction: column;
   gap: 8px;
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
   transition: border-color 0.2s ease, transform 0.2s ease;
 }
 
@@ -66,5 +68,30 @@
 
 .weight-item-value strong {
   color: var(--accent);
+  font-weight: 600;
+}
+
+.weight-item-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.weight-item-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.weight-item-badge--representative {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--text-h);
   font-weight: 600;
 }

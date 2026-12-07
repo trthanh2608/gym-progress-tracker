@@ -77,6 +77,17 @@
   color: var(--danger-text);
 }
 
+.body-weight-form .field-hint-message {
+  margin: 2px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
 .submit-button {
   margin-top: 8px;
   padding: 12px 20px;

@@ -1,0 +1,118 @@
+.body-weight-summary {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: clamp(14px, 2.5vw, 20px);
+  box-shadow: var(--shadow-sm);
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.body-weight-summary__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.body-weight-summary__heading {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.body-weight-summary__subtitle {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.body-weight-summary__empty,
+.body-weight-summary__meta {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.body-weight-summary__empty {
+  margin-bottom: 0;
+}
+
+.body-weight-summary__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.body-weight-summary__metric {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.body-weight-summary__metric dt {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.body-weight-summary__metric dd {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  color: var(--text-h);
+  font-size: 1rem;
+}
+
+.body-weight-summary__sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.body-weight-summary__unavailable {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.body-weight-summary__direction {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-h);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.body-weight-summary__notice {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 0.85rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.body-weight-summary__notice p + p {
+  margin-top: 4px;
+}
+
+.body-weight-summary__notice-dates {
+  color: var(--text-h);
+  font-weight: 500;
+}
