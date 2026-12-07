@@ -1,0 +1,100 @@
+.workout-insights-panel {
+  min-width: 0;
+}
+
+.workout-insights__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 10px;
+  margin: 0 0 16px;
+}
+
+.workout-insights__stat {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workout-insights__stat dt {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.workout-insights__stat dd {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.workout-insights__stat strong {
+  font-size: 1.05rem;
+  color: var(--text-h);
+}
+
+.workout-insights__sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.workout-insights__recent h4 {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.workout-insights__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.workout-insights__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.workout-insights__item-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.workout-insights__exercise {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+
+.workout-insights__date {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.workout-insights__sets {
+  font-size: 0.82rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--text-h);
+  white-space: nowrap;
+}

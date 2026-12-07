@@ -160,7 +160,14 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
       )
     }
 
-    return <Dashboard workouts={workouts} bodyWeights={bodyWeights} nutrition={nutrition} />
+    return (
+      <Dashboard
+        workouts={workouts}
+        workoutHistory={workoutHistory}
+        bodyWeights={bodyWeights}
+        nutrition={nutrition}
+      />
+    )
   }
 
   return (

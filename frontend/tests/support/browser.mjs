@@ -36,7 +36,7 @@ async function reportScenario(scenario, argument) {
   }
 }
 
-export async function runBrowserScenario(scenario, argument = null) {
+export async function runBrowserScenario(scenario, argument = null, { colorScheme = 'dark' } = {}) {
   bundle ??= build({
     ...config({ command: 'build' }), configFile: false, logLevel: 'silent',
     root: fileURLToPath(new URL('../../', import.meta.url)),
@@ -65,7 +65,8 @@ export async function runBrowserScenario(scenario, argument = null) {
     })
     const args = [
       '--headless', '--disable-background-networking', '--no-first-run', '--disable-gpu',
-      '--user-data-dir=' + profile, '--window-size=1100,1000', '--force-dark-mode',
+      '--user-data-dir=' + profile, '--window-size=1100,1000',
+      ...(colorScheme === 'dark' ? ['--force-dark-mode'] : ['--blink-settings=preferredColorScheme=1']),
       '--virtual-time-budget=15000', '--dump-dom',
       'http://127.0.0.1:' + server.address().port + '/',
     ]

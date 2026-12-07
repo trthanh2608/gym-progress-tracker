@@ -1,0 +1,99 @@
+.body-weight-chart-panel {
+  min-width: 0;
+}
+
+.body-weight-chart__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.body-weight-chart__summary {
+  margin: 0 0 12px;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.body-weight-chart__plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.body-weight-chart__viewport {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.body-weight-chart__canvas {
+  position: relative;
+}
+
+.body-weight-chart__axis {
+  display: block;
+  fill: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.body-weight-chart__grid {
+  stroke: var(--border);
+}
+
+.body-weight-chart__guide {
+  stroke: var(--accent-border);
+  stroke-dasharray: 3 3;
+}
+
+.body-weight-chart__line {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.body-weight-chart__marker {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.body-weight-chart__point {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.body-weight-chart__point:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+
+.body-weight-chart__note {
+  margin: 6px 0 10px;
+  font-size: 0.825rem;
+  color: var(--text-muted);
+}
+
+.body-weight-chart__detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 2.8rem;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.body-weight-chart__detail strong {
+  color: var(--text-h);
+}

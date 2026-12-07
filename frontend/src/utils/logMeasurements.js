@@ -1,9 +1,31 @@
 import { parseCalendarDay } from './calendarDate.js'
 
+export function parseNumericId(value) {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed) return null
+    const parsed = Number(trimmed)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
 function datedLog(record) {
   if (parseCalendarDay(record.logDate) !== null) return record
-  const legacyDate = parseCalendarDay(record.measurementDate) === null ? null : record.measurementDate
-  return { ...record, logDate: legacyDate }
+  const hasExplicitLogDate =
+    record.logDate !== undefined &&
+    record.logDate !== null &&
+    (typeof record.logDate !== 'string' || record.logDate.trim() !== '')
+  const legacyDate =
+    !hasExplicitLogDate && parseCalendarDay(record.measurementDate) !== null ? record.measurementDate : null
+  return {
+    ...record,
+    logDate: legacyDate,
+    ...(hasExplicitLogDate ? { measurementDate: null } : {}),
+  }
 }
 
 export function sortLogsByDate(records) {
@@ -11,8 +33,15 @@ export function sortLogsByDate(records) {
     .map(datedLog)
     .sort((a, b) => {
       const byDate = (b.logDate ?? '').localeCompare(a.logDate ?? '')
-      // IDs only break ties for measurements recorded on the same day.
-      return byDate || (b.id ?? 0) - (a.id ?? 0)
+      if (byDate !== 0) return byDate
+      // Valid numeric IDs rank ahead of invalid/missing IDs and sort descending;
+      // equal or invalid IDs preserve original order.
+      const aId = parseNumericId(a.id)
+      const bId = parseNumericId(b.id)
+      if (aId !== null && bId !== null) return bId - aId
+      if (aId !== null) return -1
+      if (bId !== null) return 1
+      return 0
     })
 }
 
