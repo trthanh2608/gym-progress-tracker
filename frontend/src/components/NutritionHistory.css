@@ -11,23 +11,132 @@
 }
 
 .nutrition-history-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 16px;
   margin: 0;
   padding: 0;
+  min-width: 0;
+}
+
+.nutrition-date-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nutrition-date-group__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.nutrition-date-group__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nutrition-date-group__heading {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.nutrition-date-group__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-h);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.nutrition-date-group__count {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.nutrition-date-group__totals {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  min-width: 0;
+}
+
+.nutrition-date-group__totals-label {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.nutrition-date-group__totals-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.nutrition-date-group__total-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nutrition-date-group__total-item dt {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+
+.nutrition-date-group__total-item dd {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text-h);
+}
+
+.nutrition-date-group__unavailable {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.nutrition-date-group__entries {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
   list-style: none;
+  min-width: 0;
 }
 
 .nutrition-history-item {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 16px;
+  padding: 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+  background: var(--bg);
+  min-width: 0;
 }
 
 .nutrition-item-date {

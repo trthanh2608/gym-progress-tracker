@@ -7,6 +7,7 @@ import BodyWeightForm from './components/BodyWeightForm'
 import BodyWeightHistory from './components/BodyWeightHistory'
 import NutritionForm from './components/NutritionForm'
 import NutritionHistory from './components/NutritionHistory'
+import DailyNutritionSummary from './components/DailyNutritionSummary'
 import Dashboard from './components/Dashboard'
 import Login from './components/Login'
 import Register from './components/Register'
@@ -91,6 +92,11 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
       return (
         <div className="tracker-section-stack">
           <NutritionForm onNutritionAdded={nutrition.refresh} />
+          <DailyNutritionSummary
+            nutrition={nutrition}
+            headingLevel={2}
+            showCollectionState={false}
+          />
           <NutritionHistory collection={nutrition} />
         </div>
       )

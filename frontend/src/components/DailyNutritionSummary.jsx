@@ -13,11 +13,16 @@ const MACRO_FIELDS = [
   { key: 'fat', label: 'Fat', unit: 'g' },
 ]
 
-export default function DailyNutritionSummary({ nutrition, defaultDate }) {
+export default function DailyNutritionSummary({
+  nutrition,
+  defaultDate,
+  headingLevel = 3,
+  showCollectionState = true,
+}) {
   const headingId = useId()
   const dateInputId = useId()
   const todayDate = defaultDate || formatLocalCalendarDate()
-  // Selected date intentionally initializes to local today whenever Overview mounts.
+  // Selected date intentionally initializes to local today whenever this panel mounts.
   const [selectedDate, setSelectedDate] = useState(todayDate)
 
   const availableDates = useMemo(
@@ -31,6 +36,12 @@ export default function DailyNutritionSummary({ nutrition, defaultDate }) {
     [nutrition.records, selectedDate],
   )
 
+  if (!showCollectionState && (nutrition.loading || nutrition.error)) {
+    return null
+  }
+
+  const Heading = headingLevel === 2 ? 'h2' : 'h3'
+
   return (
     <section
       className="dashboard-panel daily-nutrition-panel"
@@ -39,7 +50,7 @@ export default function DailyNutritionSummary({ nutrition, defaultDate }) {
     >
       <div className="dashboard-panel-header">
         <div>
-          <h3 id={headingId}>Daily Nutrition Summary</h3>
+          <Heading id={headingId} className="daily-nutrition__heading">Daily Nutrition Summary</Heading>
           <p className="dashboard-panel-subtitle">Recorded intake totals for a selected date</p>
         </div>
 

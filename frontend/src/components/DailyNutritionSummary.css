@@ -1,5 +1,20 @@
 .daily-nutrition-panel {
   min-width: 0;
+  text-align: left;
+}
+
+.daily-nutrition__heading {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+h2.daily-nutrition__heading {
+  font-size: 1.25rem;
+}
+
+h3.daily-nutrition__heading {
+  font-size: 1.05rem;
 }
 
 .daily-nutrition__controls {
@@ -7,12 +22,16 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .daily-nutrition__date-field {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .daily-nutrition__date-label {
@@ -29,6 +48,8 @@
   color: var(--text-h);
   font: inherit;
   font-size: 0.85rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .daily-nutrition__date-input:focus-visible {
@@ -40,6 +61,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .daily-nutrition__shortcut {
