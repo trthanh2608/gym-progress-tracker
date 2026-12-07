@@ -15,8 +15,8 @@ export function bodyWeightDraft(entry) {
 }
 
 export function validateBodyWeightDraft(draft) {
-  const logDate = draft.logDate.trim()
-  const input = draft.weight.trim()
+  const logDate = draft.logDate?.trim() ?? ''
+  const input = draft.weight?.trim() ?? ''
   const weight = parseDecimalInput(input)
   const errors = {}
 

@@ -209,7 +209,7 @@ test('private CSRF failures and temporary network failures leave the current tra
     return json([{ weight: 71 }])
   })
 
-  await assert.rejects(createBodyWeightLog({ weight: 70 }), /invalid CSRF token/)
+  await assert.rejects(createBodyWeightLog({ weight: 70 }), /Could not verify this request/)
   await assert.rejects(getNutritionLogs(), /Network unavailable/)
   assert.deepEqual(await getBodyWeightLogs(), [{ weight: 71 }])
   assert.equal(expired.mock.callCount(), 0)

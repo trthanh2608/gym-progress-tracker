@@ -299,8 +299,8 @@ export async function getBodyWeightLogs({ signal } = {}) {
   return request.json(response)
 }
 
-export async function createBodyWeightLog(bodyWeightLog) {
-  const request = privateRequest()
+export async function createBodyWeightLog(bodyWeightLog, { signal } = {}) {
+  const request = privateRequest(signal)
   const response = await request.fetch('/body-weight-logs', {
     method: 'POST',
     headers: {
@@ -309,20 +309,7 @@ export async function createBodyWeightLog(bodyWeightLog) {
     body: JSON.stringify(bodyWeightLog),
   })
 
-  if (!response.ok) {
-    let errorMessage = `Failed to save body weight: ${response.status} ${response.statusText}`
-    try {
-      const errorData = await request.json(response)
-      if (errorData && (errorData.message || errorData.error)) {
-        errorMessage = errorData.message || errorData.error
-      }
-    } catch (err) {
-      if (err.name === 'AbortError') throw err
-      // ignore json parse error
-    }
-    throw new Error(errorMessage)
-  }
-
+  await checkEntryMutation(response, 'save', 'body weight')
   return request.json(response)
 }
 
@@ -333,7 +320,7 @@ export async function updateBodyWeightLog(id, { logDate, weight }, { signal } = 
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ logDate, weight }),
   })
-  checkEntryMutation(response, 'save', 'body weight')
+  await checkEntryMutation(response, 'save', 'body weight')
   return request.json(response)
 }
 
@@ -341,11 +328,11 @@ export async function deleteBodyWeightLog(id, { signal } = {}) {
   const response = await privateRequest(signal).fetch(`/body-weight-logs/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   })
-  checkEntryMutation(response, 'delete', 'body weight')
+  await checkEntryMutation(response, 'delete', 'body weight')
 }
 
-export async function createNutritionLog(nutritionLog) {
-  const request = privateRequest()
+export async function createNutritionLog(nutritionLog, { signal } = {}) {
+  const request = privateRequest(signal)
   const response = await request.fetch('/nutrition-logs', {
     method: 'POST',
     headers: {
@@ -354,10 +341,7 @@ export async function createNutritionLog(nutritionLog) {
     body: JSON.stringify(nutritionLog),
   })
 
-  if (!response.ok) {
-    throw new Error(`Failed to create nutrition log: ${response.status} ${response.statusText}`)
-  }
-
+  await checkEntryMutation(response, 'save', 'nutrition')
   return request.json(response)
 }
 
@@ -372,8 +356,11 @@ export async function getNutritionLogs({ signal } = {}) {
   return request.json(response)
 }
 
-function checkEntryMutation(response, action, record) {
+async function checkEntryMutation(response, action, record) {
   if (response.ok) return
+  if (response.status === 429) {
+    throw new Error(await buildRateLimitMessage(response, 'Too many requests'))
+  }
   if (response.status === 400) {
     throw new Error(`Check the ${record} date and values, then try again.`)
   }
@@ -382,6 +369,9 @@ function checkEntryMutation(response, action, record) {
   }
   if (response.status === 404) {
     throw new Error(`This ${record} entry is no longer available.`)
+  }
+  if (response.status === 409) {
+    throw new Error(`This ${record} entry conflicts with an existing record. Refresh and try again.`)
   }
   throw new Error(`Could not ${action} this ${record} entry. Please try again.`)
 }
@@ -393,7 +383,7 @@ export async function updateNutritionLog(id, { logDate, calories, protein, carbs
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ logDate, calories, protein, carbs, fat }),
   })
-  checkEntryMutation(response, 'save', 'nutrition')
+  await checkEntryMutation(response, 'save', 'nutrition')
   return request.json(response)
 }
 
@@ -401,7 +391,7 @@ export async function deleteNutritionLog(id, { signal } = {}) {
   const response = await privateRequest(signal).fetch(`/nutrition-logs/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   })
-  checkEntryMutation(response, 'delete', 'nutrition')
+  await checkEntryMutation(response, 'delete', 'nutrition')
 }
 
 // Fetch progress points for a specific exercise

@@ -1,43 +1,88 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createBodyWeightLog } from '../services/api'
+import { validateBodyWeightDraft } from '../utils/bodyWeightEdit'
+import { formatLocalCalendarDate } from '../utils/dashboardMetrics'
 import './BodyWeightForm.css'
 
 function BodyWeightForm({ onWeightAdded }) {
   const [weight, setWeight] = useState('')
-  const [logDate, setLogDate] = useState('')
+  const [logDate, setLogDate] = useState(() => formatLocalCalendarDate())
+  const [fieldErrors, setFieldErrors] = useState({})
   const [submitting, setSubmitting] = useState(false)
   const [successMessage, setSuccessMessage] = useState(null)
   const [error, setError] = useState(null)
+  const activeRequest = useRef(null)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  function clearFieldError(name) {
+    setFieldErrors((previous) => (previous[name] ? { ...previous, [name]: undefined } : previous))
+    setError(null)
+    setSuccessMessage(null)
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
 
-    if (submitting) {
+    if (activeRequest.current || submitting) {
       return
     }
 
-    setSubmitting(true)
     setError(null)
     setSuccessMessage(null)
 
-    try {
-      const payload = {
-        weight: parseFloat(weight),
-        logDate,
+    const validation = validateBodyWeightDraft({ logDate, weight })
+    setFieldErrors(validation.errors)
+    if (!validation.payload) {
+      const firstInvalid = ['weight', 'logDate'].find((name) => validation.errors[name])
+      if (firstInvalid) {
+        e.currentTarget.elements.namedItem(firstInvalid)?.focus()
       }
+      return
+    }
 
-      await createBodyWeightLog(payload)
-      setSuccessMessage('Body weight logged successfully!')
-      setWeight('')
-      setLogDate('')
+    const controller = new AbortController()
+    activeRequest.current = controller
+    setSubmitting(true)
+    let saved = false
 
-      if (typeof onWeightAdded === 'function') {
-        onWeightAdded()
+    try {
+      await createBodyWeightLog(validation.payload, { signal: controller.signal })
+      if (controller.signal.aborted) return
+      saved = true
+      if (mounted.current) {
+        setSuccessMessage('Body weight logged successfully!')
+        setWeight('')
+        setLogDate(formatLocalCalendarDate())
+        setFieldErrors({})
       }
     } catch (err) {
-      setError(err.message || 'Failed to save body weight.')
+      if (err?.name !== 'AbortError' && !controller.signal.aborted && mounted.current) {
+        setError(err instanceof TypeError
+          ? 'Cannot reach the server. Check your connection and try again.'
+          : err.message || 'Failed to save body weight.')
+      }
     } finally {
-      setSubmitting(false)
+      activeRequest.current = null
+      if (mounted.current) {
+        setSubmitting(false)
+      }
+    }
+
+    if (saved && typeof onWeightAdded === 'function') {
+      try {
+        onWeightAdded()
+      } catch {
+        if (mounted.current) {
+          setSuccessMessage('Body weight logged, but the list could not refresh. Reload to view the latest entries.')
+        }
+      }
     }
   }
 
@@ -45,26 +90,37 @@ function BodyWeightForm({ onWeightAdded }) {
     <section className="card body-weight-form-card">
       <h2 className="form-title">Log Body Weight</h2>
 
-      {successMessage && <p className="success-message">{successMessage}</p>}
-      {error && <p className="error-message">{error}</p>}
+      {successMessage && <p className="success-message" role="status">{successMessage}</p>}
+      {error && <p className="error-message" role="alert">{error}</p>}
 
-      <form onSubmit={handleSubmit} className="body-weight-form">
+      <form onSubmit={handleSubmit} className="body-weight-form" noValidate aria-busy={submitting}>
         <div className="form-group">
           <label htmlFor="body-weight" className="form-label">
             Weight (kg)
           </label>
           <input
             id="body-weight"
+            name="weight"
             type="number"
             value={weight}
-            onChange={(e) => setWeight(e.target.value)}
+            onChange={(e) => {
+              setWeight(e.target.value)
+              clearFieldError('weight')
+            }}
             placeholder="e.g. 72.5"
             className="form-control"
-            min="1"
-            step="0.1"
+            step="any"
+            inputMode="decimal"
             disabled={submitting}
+            aria-invalid={Boolean(fieldErrors.weight)}
+            aria-describedby={fieldErrors.weight ? 'body-weight-error' : undefined}
             required
           />
+          {fieldErrors.weight && (
+            <p id="body-weight-error" className="field-error-message" role="alert">
+              {fieldErrors.weight}
+            </p>
+          )}
         </div>
 
         <div className="form-group">
@@ -73,13 +129,24 @@ function BodyWeightForm({ onWeightAdded }) {
           </label>
           <input
             id="measurement-date"
+            name="logDate"
             type="date"
             value={logDate}
-            onChange={(e) => setLogDate(e.target.value)}
+            onChange={(e) => {
+              setLogDate(e.target.value)
+              clearFieldError('logDate')
+            }}
             className="form-control"
             disabled={submitting}
+            aria-invalid={Boolean(fieldErrors.logDate)}
+            aria-describedby={fieldErrors.logDate ? 'measurement-date-error' : undefined}
             required
           />
+          {fieldErrors.logDate && (
+            <p id="measurement-date-error" className="field-error-message" role="alert">
+              {fieldErrors.logDate}
+            </p>
+          )}
         </div>
 
         <button
