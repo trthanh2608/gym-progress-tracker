@@ -123,10 +123,8 @@ async function createFormsScenario(mode) {
 
     await nav('body-weight', '.body-weight-form')
     find('.body-weight-form').requestSubmit()
-    await waitFor(() =>
-      find('#body-weight-error') &&
-      getComputedStyle(find('#body-weight')).borderTopColor === expectedDangerBorder,
-    'light-theme body weight validation error')
+    await waitFor(() => find('#body-weight-error'), 'light-theme body weight validation error')
+    find('#body-weight').getAnimations().forEach((animation) => animation.finish())
     const weightErrorColor = getComputedStyle(find('#body-weight-error')).color
     const weightBorderColor = getComputedStyle(find('#body-weight')).borderTopColor
     const weightCardBg = getComputedStyle(find('.body-weight-form-card')).backgroundColor
@@ -138,10 +136,8 @@ async function createFormsScenario(mode) {
 
     await nav('nutrition', '.nutrition-form')
     find('.nutrition-form').requestSubmit()
-    await waitFor(() =>
-      find('#calories-error') &&
-      getComputedStyle(find('#calories')).borderTopColor === expectedDangerBorder,
-    'light-theme nutrition validation error')
+    await waitFor(() => find('#calories-error'), 'light-theme nutrition validation error')
+    find('#calories').getAnimations().forEach((animation) => animation.finish())
     const nutritionErrorColor = getComputedStyle(find('#calories-error')).color
     const nutritionBorderColor = getComputedStyle(find('#calories')).borderTopColor
     const nutritionCardBg = getComputedStyle(find('.nutrition-form-card')).backgroundColor

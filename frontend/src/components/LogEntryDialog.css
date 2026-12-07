@@ -15,17 +15,33 @@
   cursor: pointer;
 }
 
+.log-action:hover:not(:disabled) {
+  border-color: var(--accent-border);
+}
+
 .log-action--save {
   border-color: var(--accent);
   background: var(--accent-bg);
 }
 
 .log-action--danger {
-  border-color: #ef4444;
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.log-action--danger:hover:not(:disabled) {
+  border-color: var(--danger-text);
+  background: var(--danger-bg);
 }
 
 .log-entry-dialog .log-action--danger {
-  background: rgba(239, 68, 68, 0.14);
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.log-entry-dialog .log-action--danger:hover:not(:disabled) {
+  border-color: var(--danger-text);
 }
 
 .log-action:disabled {
@@ -98,12 +114,12 @@
 }
 
 .log-edit-field [aria-invalid='true'] {
-  border-color: #ef4444;
+  border-color: var(--danger-border);
 }
 
 .log-field-error {
   margin: 4px 0 0;
-  color: var(--text-h);
+  color: var(--danger-text);
 }
 
 .log-action:focus-visible,

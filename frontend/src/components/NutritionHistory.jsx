@@ -1,12 +1,25 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { nutritionLabels } from '../utils/logMeasurements'
 import NutritionEntryDialog from './NutritionEntryDialog'
 import './NutritionHistory.css'
 
 function NutritionHistory({ collection: { records: logs, loading, error, refresh } }) {
   const headingRef = useRef(null)
+  const retrying = useRef(false)
   const [action, setAction] = useState(null)
   const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    if (!loading) {
+      retrying.current = false
+    }
+  }, [loading, error])
+
+  function handleRetry() {
+    if (loading || retrying.current || typeof refresh !== 'function') return
+    retrying.current = true
+    refresh()
+  }
 
   function openDialog(mode, entry, opener) {
     setNotice('')
@@ -26,12 +39,27 @@ function NutritionHistory({ collection: { records: logs, loading, error, refresh
   }
 
   return (
-    <section className="nutrition-history-section">
+    <section className="nutrition-history-section" aria-busy={loading}>
       <h2 ref={headingRef} tabIndex={-1}>Nutrition History</h2>
 
       {notice && <p className="success-message" role="status">{notice}</p>}
-      {loading && <p className="status-message">Loading nutrition history...</p>}
-      {error && <p className="error-message">Error: {error}</p>}
+      {loading && <p className="status-message" role="status">Loading nutrition history...</p>}
+      {error && (
+        <div className="collection-error-row">
+          <p className="error-message" role="alert">Error: {error}</p>
+          {typeof refresh === 'function' && (
+            <button
+              type="button"
+              className="retry-button"
+              aria-label="Retry loading nutrition history"
+              onClick={handleRetry}
+              disabled={loading}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
 
       {!loading && !error && (
         logs.length === 0 ? (
@@ -41,7 +69,7 @@ function NutritionHistory({ collection: { records: logs, loading, error, refresh
             {logs.map((item, index) => {
               const entryLabel = item.logDate ? 'nutrition entry for ' + item.logDate : 'undated nutrition entry'
               return (
-                <li key={item.id || `nutrition-${index}`} className="nutrition-history-item">
+                <li key={item.id ?? `nutrition-${index}`} className="nutrition-history-item">
                   <span className="nutrition-item-date">{item.logDate ?? 'Date unavailable'}</span>
                   <div className="nutrition-values">
                     {nutritionLabels(item).map(label => <span key={label}>{label}</span>)}

@@ -1,12 +1,25 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import BodyWeightEntryDialog from './BodyWeightEntryDialog'
 import { bodyWeightLabel } from '../utils/logMeasurements'
 import './BodyWeightHistory.css'
 
 function BodyWeightHistory({ collection: { records: logs, loading, error, refresh } }) {
   const headingRef = useRef(null)
+  const retrying = useRef(false)
   const [action, setAction] = useState(null)
   const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    if (!loading) {
+      retrying.current = false
+    }
+  }, [loading, error])
+
+  function handleRetry() {
+    if (loading || retrying.current || typeof refresh !== 'function') return
+    retrying.current = true
+    refresh()
+  }
 
   function openDialog(mode, entry, opener) {
     setNotice('')
@@ -26,13 +39,28 @@ function BodyWeightHistory({ collection: { records: logs, loading, error, refres
   }
 
   return (
-    <section className="body-weight-history-section">
+    <section className="body-weight-history-section" aria-busy={loading}>
       <h2 ref={headingRef} tabIndex={-1}>Body Weight History</h2>
 
       {notice && <p className="success-message" role="status">{notice}</p>}
-      {loading && <p className="status-message">Loading body weight history...</p>}
+      {loading && <p className="status-message" role="status">Loading body weight history...</p>}
 
-      {error && <p className="error-message">Error: {error}</p>}
+      {error && (
+        <div className="collection-error-row">
+          <p className="error-message" role="alert">Error: {error}</p>
+          {typeof refresh === 'function' && (
+            <button
+              type="button"
+              className="retry-button"
+              aria-label="Retry loading body weight history"
+              onClick={handleRetry}
+              disabled={loading}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
 
       {!loading && !error && (
         logs.length === 0 ? (
@@ -42,7 +70,7 @@ function BodyWeightHistory({ collection: { records: logs, loading, error, refres
             {logs.map((item, index) => {
               const label = item.logDate ? 'measurement for ' + item.logDate : 'undated measurement'
               return (
-                <li key={item.id || `weight-${index}`} className="body-weight-history-item">
+                <li key={item.id ?? `weight-${index}`} className="body-weight-history-item">
                   <div className="weight-item-details">
                     <span className="weight-item-date">{item.logDate ?? 'Date unavailable'}</span>
                     <span className="weight-item-value"><strong>{bodyWeightLabel(item.weight)}</strong></span>
