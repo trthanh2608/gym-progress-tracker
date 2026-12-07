@@ -1,15 +1,28 @@
-.workout-form-card {
+.card.workout-form-card {
   margin-top: 0;
   text-align: left;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent-deep);
+  border-radius: var(--radius-lg);
+  padding: clamp(16px, 2.5vw, 22px);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.form-title {
-  font-size: 22px;
+.workout-form-card .form-title {
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.1rem;
   font-weight: 600;
-  margin: 0 0 20px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
   color: var(--text-h);
 }
 
+/* Shared across WorkoutHistory, BodyWeightHistory, and NutritionHistory */
 .success-message {
   font-size: 15px;
   color: var(--success-text);
@@ -21,85 +34,146 @@
 }
 
 .workout-form {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   margin-top: 16px;
+  min-width: 0;
 }
 
-.form-group {
+.workout-form .form-group {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
-.form-label {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-h);
+.workout-form .form-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
 }
 
-.form-control {
+.workout-form .form-control {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
   padding: 10px 12px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-family: inherit;
-  color: var(--text-h);
-  background-color: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  outline: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
   box-sizing: border-box;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: background-color 0.15s ease;
 }
 
-.form-control[aria-invalid="true"] {
+.workout-form .form-control::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.workout-form .form-control:hover:not(:disabled):not([aria-invalid="true"]) {
+  border-color: var(--accent-border);
+}
+
+.workout-form .form-control[aria-invalid="true"] {
   border-color: var(--danger-border);
 }
 
-.form-control:focus {
+.workout-form .form-control:focus {
+  box-shadow: none;
+}
+
+.workout-form .form-control:not([aria-invalid="true"]):focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-bg);
 }
 
-.form-control:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-.field-error-message {
-  margin: 0;
-  font-size: 13px;
-  color: var(--danger-text);
-}
-
-.submit-button {
-  margin-top: 8px;
-  padding: 12px 20px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--accent-contrast);
-  background-color: var(--accent);
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: opacity 0.2s ease, transform 0.1s ease;
-}
-
-.submit-button:focus-visible {
-  outline: 2px solid var(--accent);
+.workout-form .form-control:focus-visible {
+  outline: 2px solid var(--accent-strong);
   outline-offset: 2px;
 }
 
-.submit-button:hover:not(:disabled) {
-  opacity: 0.9;
+.workout-form .form-control:not([aria-invalid="true"]):focus-visible {
+  border-color: var(--accent);
 }
 
-.submit-button:active:not(:disabled) {
-  transform: scale(0.98);
+.workout-form .form-control:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
-.submit-button:disabled {
+.workout-form .field-error-message {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--danger-text);
+}
+
+.workout-form .submit-button {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-width: 180px;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 10px 20px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  font-family: inherit;
+  color: var(--accent-contrast);
+  background-color: var(--accent);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.workout-form .submit-button:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.workout-form .submit-button:hover:not(:disabled) {
+  background-color: var(--accent-strong);
+  opacity: 1;
+}
+
+.workout-form .submit-button:active:not(:disabled) {
+  transform: none;
+}
+
+.workout-form .submit-button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
   transform: none;
+}
+
+@container (max-width: 639px) {
+  .workout-form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .workout-form .submit-button {
+    width: 100%;
+    justify-self: stretch;
+  }
+}
+
+@media (max-width: 639px) {
+  .workout-form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .workout-form .submit-button {
+    width: 100%;
+    justify-self: stretch;
+  }
 }
