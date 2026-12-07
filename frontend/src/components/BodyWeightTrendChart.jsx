@@ -10,6 +10,7 @@ function formatDeltaLabel(delta) {
 }
 
 function TrendPlot({ trend }) {
+  const areaGradientId = `bw-area-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const container = useRef(null)
   const viewport = useRef(null)
   const pointButtons = useRef([])
@@ -44,6 +45,12 @@ function TrendPlot({ trend }) {
   const active = markers[activeIndex]
   const tabStop = focusedIndex ?? selectedIndex ?? markers.length - 1
   const scrolls = width > 0 && plotWidth + axisWidth > width
+  const polylinePoints = markers.length > 1
+    ? markers.map((point) => `${point.x},${point.y}`).join(' ')
+    : ''
+  const areaPoints = markers.length > 1
+    ? `${markers[0].x},${plotBottom} ${polylinePoints} ${markers[markers.length - 1].x},${plotBottom}`
+    : ''
 
   function moveFocus(event, index) {
     const destinations = {
@@ -90,6 +97,14 @@ function TrendPlot({ trend }) {
               height={height}
               className="body-weight-chart__axis"
             >
+              {markers.length > 1 && (
+                <defs>
+                  <linearGradient id={areaGradientId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" className="body-weight-chart__area-stop-start" />
+                    <stop offset="100%" className="body-weight-chart__area-stop-end" />
+                  </linearGradient>
+                </defs>
+              )}
               {weightTicks.map((tick) => (
                 <line
                   key={tick.value}
@@ -101,7 +116,7 @@ function TrendPlot({ trend }) {
                 />
               ))}
               <line
-                className="body-weight-chart__grid"
+                className="body-weight-chart__grid body-weight-chart__baseline"
                 x1="0"
                 y1={plotBottom}
                 x2={plotWidth}
@@ -117,16 +132,35 @@ function TrendPlot({ trend }) {
                 />
               )}
               {markers.length > 1 && (
-                <polyline
-                  className="body-weight-chart__line"
-                  fill="none"
-                  points={markers.map((point) => `${point.x},${point.y}`).join(' ')}
+                <>
+                  <polygon
+                    className="body-weight-chart__area"
+                    fill={`url(#${areaGradientId})`}
+                    points={areaPoints}
+                  />
+                  <polyline
+                    className="body-weight-chart__line"
+                    fill="none"
+                    points={polylinePoints}
+                  />
+                </>
+              )}
+              {active && (
+                <circle
+                  className="body-weight-chart__marker-halo"
+                  cx={active.x}
+                  cy={active.y}
+                  r={11}
                 />
               )}
               {markers.map((point, index) => (
                 <circle
                   key={point.day}
-                  className="body-weight-chart__marker"
+                  className={
+                    index === activeIndex
+                      ? 'body-weight-chart__marker body-weight-chart__marker--active'
+                      : 'body-weight-chart__marker'
+                  }
                   cx={point.x}
                   cy={point.y}
                   r={index === activeIndex ? 6 : 4}
