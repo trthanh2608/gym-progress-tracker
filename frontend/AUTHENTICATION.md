@@ -1,75 +1,163 @@
-# Task 2.2.3: React login and registration
+# Frontend Authentication Architecture
 
-This change adds session authentication screens around the existing tracker. It preserves the dashboard, workouts, history, exercise-set edit/delete, charts, nutrition, and body-weight components. Backend code and security configuration are unchanged.
+This document describes how the React/Vite single-page application handles session authentication, CSRF tokens, API proxying, `401` expiration recovery, and `429` rate-limit responses.
 
-## Files created or modified
+For server-side security controls, see [Backend Authentication and Security Architecture](../backend/AUTHENTICATION.md). For general project setup, see the [Root README](../README.md).
 
-Created:
+---
 
-- `src/components/Login.jsx`: reusable sign-in form, loading/error states, and `/me` verification after login.
-- `src/components/Register.jsx`: reusable registration form, confirmation and validation, and registration success handling.
-- `src/components/AuthField.jsx`: shared accessible label/input/hint/error markup.
-- `src/utils/authValidation.js`: required fields, username/email limits, password confirmation, and Unicode-aware password validation.
-- `tests/auth-api.test.mjs`: session/CSRF request behavior and existing API compatibility tests with mocked fetch.
-- `tests/auth-validation.test.mjs`: input validation and BCrypt byte-boundary tests.
-- `AUTHENTICATION.md`: this guide.
+## 1. Architecture Overview
 
-Modified:
+The application gates all tracker views behind confirmed server session state inside `src/App.jsx`:
 
-- `src/App.jsx`: initial session check, login/register selection, current-user state, logout handling, and conditional mounting of the existing tracker.
-- `src/components/Header.jsx`: current username, logout button, and logout errors.
-- `src/App.css`: scoped dark authentication cards/forms, purple buttons, responsive layout, and focus/error styles. Existing tracker styles remain in place.
-- `src/services/api.js`: adds `getCurrentUser`, `login`, `register`, and `logout` using the existing cookie/CSRF helper. Existing API function signatures and payloads remain unchanged.
-- `package.json`: adds `npm test` using Node's built-in test runner; no dependencies were added.
+- **Session state machine**: `App` tracks `session.status` (`checking`, `authenticated`, `guest`, `error`) using React state and the browser's `HttpOnly` `JSESSIONID` cookie jar.
+- **No client secret storage**: Passwords, session IDs, and CSRF tokens are **never** stored in `localStorage` or `sessionStorage`.
+- **Account isolation on mount/unmount**: When authenticated, `App` renders `<Tracker key={session.user.id} ... />`, which mounts five shared `useTrackerCollection` stores (`exercises`, `workouts`, `workoutHistory`, `bodyWeights`, `nutrition`). Signing out or expiring unmounts `Tracker` completely so cached records cannot leak to a subsequent account.
+- **UI & validation modules**:
+  - `src/components/Login.jsx` & `src/components/Register.jsx` (shared inputs via `src/components/AuthField.jsx`, sign-out action via `src/components/Header.jsx`)
+  - `src/utils/authValidation.js` (client input validation matching backend limits)
+  - `src/services/api.js` (cookie/CSRF transport, request scoping, error normalization)
 
-## How the UI works
+---
 
-**Startup and refresh:** `App` starts in a checking state and requests `GET /api/auth/me`. A user response mounts the existing tracker and displays the username in the header. A normal `401` shows Login without redirect/retry loops. Network or server errors show a connection message and a manual retry button, rather than pretending the user is signed out. The effect cancels obsolete requests and ignores stale results. In Vite development, React StrictMode may start/cancel an extra session check; this is expected [React development behavior](https://react.dev/reference/react/StrictMode).
+## 2. API Base URL and Vite `/api` Proxy
 
-**Login:** validates required username/password fields, sends `POST /api/auth/login`, then requests `/me` to verify the browser retained the session. Only that confirmed user updates application state. Wrong credentials show a generic error. If login succeeds but `/me` is still `401`, a cookie-related error is shown and tracker data is not loaded. Password inputs are masked and cleared after failed requests. Buttons/fields are disabled while submitting, and an immediate ref guard prevents duplicate submissions.
+`src/services/api.js` targets the relative prefix:
 
-**Register:** validates required fields, email format, username/email lengths, at least eight password Unicode code points, the 72-byte UTF-8 BCrypt limit, and matching confirmation. `TextEncoder` counts bytes so multibyte characters cannot bypass the limit. The password itself is never trimmed or changed. Confirmation stays in the form and is not sent to the API. Known duplicate username/email `409` errors are displayed; arbitrary server messages are not echoed. On success, the form clears and Login appears with a success message. Registration does not sign the user in.
+```javascript
+const API_BASE_URL = '/api'
+```
 
-**Logout:** sends `POST /api/auth/logout`, including cookies and CSRF. Only success clears the current user and unmounts the entire tracker, discarding loaded component state and returning to Login. Errors keep the current view with a visible retryable error, so the UI does not falsely report successful logout. A later login mounts fresh tracker state.
+- **Local development (`npm run dev`)**: [`vite.config.js`](vite.config.js) proxies `^/api(?:/|$)` requests to `http://127.0.0.1:${GYM_API_PORT:-8080}` (`GYM_API_PORT` accepts integer ports `1024`–`65535`). Keep browser origins consistent (`http://localhost:5173`) so cookies match the same origin.
+- **Production / HTTPS rehearsal builds (`npm run build`)**: The reverse proxy serves the static `dist/` bundle and routes `/api/**` to Spring Boot on the same origin.
 
-**Cookies and CSRF:** every API call includes `credentials: 'include'`, which allows the browser to send and accept cross-origin session cookies. Before every write, the existing helper fetches `/api/auth/csrf` with the same cookie jar and sends the returned header/token. Tokens are never cached, so the next write after login/session rotation or logout obtains a fresh token. Failed writes are not automatically replayed. A `401` from a data endpoint does not globally trigger logout; `/me` and login interpret their own response status. See [credentialed fetch behavior](https://developer.mozilla.org/en-US/docs/Web/API/Request/credentials).
+---
 
-Authentication lives in React state and the server session. No password, session ID, CSRF token, or authentication credential is placed in localStorage or sessionStorage. The app does not read the HttpOnly cookie directly.
+## 3. CSRF Token Acquisition and Request Headers
 
-## Verification results
+Every request sent through `apiFetch` in `src/services/api.js` sets `credentials: 'include'` so the browser sends and accepts session cookies (`JSESSIONID`).
 
-- `npm.cmd run lint`: passed.
-- `npm.cmd run build`: passed.
-- `npm.cmd test`: **21 passed**, zero failures.
-- `git diff --check`: passed.
-- Headless Chrome on the production frontend bundle: passed with a synthetic in-memory session API. Checks included startup failure/manual retry, a normal `401` without loops, no tracker requests before login, input validation/focus, invalid credentials, password masking/clearing, duplicate account feedback, registration without automatic login, cookie/session rotation, duplicate submission guards, `/me` verification, refresh recovery, logout error/success, removal of tracker data after logout, empty web storage, labeled inputs, and mobile layout.
-- Desktop (1440 px) and mobile (390 px) screenshots were visually reviewed. No browser runtime exceptions occurred.
+For every HTTP method other than `GET`, `HEAD`, and `OPTIONS` (`!['GET', 'HEAD', 'OPTIONS'].includes(method)`) — covering `POST`, `PUT`, and `DELETE` across login, registration, logout, and all data mutations (the application has no `PATCH` endpoints, though `apiFetch` would also acquire a CSRF token if `PATCH` were used) — `apiFetch`:
+1. Calls `GET /api/auth/csrf` with `credentials: 'include'` and `cache: 'no-store'`.
+2. Validates that the JSON payload includes both `headerName` (`X-CSRF-TOKEN`) and `token` (converting `429` or missing/malformed payloads into user-facing errors without issuing the mutation).
+3. Attaches `headers.set(csrf.headerName, csrf.token)` to the write request.
 
-The backend and MySQL were not listening during verification. The browser checks used mock APIs on dynamically assigned loopback ports; the bundle's API URL was substituted only in the test server's in-memory response. Source still uses `http://localhost:8080/api`. These checks verify frontend behavior, **not** a live React/Spring/MySQL integration. No real database records were created or changed. Backend tests were not rerun because no backend files changed.
+Tokens are **never cached across writes**. Because login rotates the session ID and clears the pre-login CSRF token—and logout invalidates the session—fetching a fresh token per write prevents stale-token failures. Failed writes are never automatically replayed.
 
-## Manual browser testing
+---
 
-1. Start your existing backend/MySQL setup and, from `frontend`, run `npm.cmd run dev -- --port 5173 --strictPort`. Open `http://localhost:5173`. Keep the frontend and backend on `localhost`, not a mixture of localhost and IP addresses.
-2. If your browser rejects Secure cookies over HTTP localhost, follow the explicitly local-only override in [the backend authentication guide](../backend/AUTHENTICATION.md#postman-cookie-compatibility):
+## 4. Login and Registration Request Flow
 
-   ```powershell
-   # From backend, for local HTTP development only:
-   mvn spring-boot:run '-Dspring-boot.run.arguments=--server.address=127.0.0.1 --server.servlet.session.cookie.secure=false'
-   ```
+```mermaid
+sequenceDiagram
+    participant App as React App / Login
+    participant API as src/services/api.js
+    participant BE as Spring Boot (/api)
 
-   This is a runtime override bound to loopback. Checked-in backend cookies still default to Secure/HttpOnly, and production should use HTTPS. This frontend task did not apply the override or change any backend setting.
+    App->>API: getCurrentUser() [startup]
+    API->>BE: GET /api/auth/me (no-store)
+    BE-->>API: 401 (no session) -> show Login
 
-3. In a fresh browser session, check that Login appears after `/me` returns `401`, with no repeated requests or tracker content. Try empty fields and an incorrect password. Verify passwords remain masked and the error is clear.
-4. Sign in using an existing BCrypt account. Verify `/csrf` then `/login` then `/me` in Network, the current username in the header, and the original tracker screens. Reload: the server cookie should restore the user without resubmitting credentials.
-5. Exercise workout logging/history, set edits/deletes, charts, nutrition, and body weight **only in a disposable database or with permission to modify the selected data**. Writes should obtain a CSRF token first. This task intentionally keeps existing backend ownership behavior.
-6. Check registration validation, including short passwords, mismatched confirmation, invalid email, and multibyte passwords over 72 UTF-8 bytes. To test successful registration, use an approved disposable database/account: it creates a real database record. Verify success returns to Login and does not open the tracker automatically. Duplicate username/email should display `409` feedback.
-7. Log out. Verify `/csrf` then `/logout`, the return to Login, removal of tracker content, and `/me` returning `401` on refresh. Test with a narrow viewport and keyboard Tab navigation; focus rings and labels should remain visible.
-8. Stop the backend and reload to check the connection-error/manual-retry state. Restart it and choose Try again. A failed logout should display an error and allow retry.
+    App->>API: login({ username, password })
+    API->>BE: GET /api/auth/csrf (no-store)
+    BE-->>API: 200 { headerName, token } + JSESSIONID
+    API->>BE: POST /api/auth/login (X-CSRF-TOKEN + JSESSIONID)
+    BE-->>API: 200 User DTO + rotated JSESSIONID
 
-## Remaining security limitations
+    App->>API: getCurrentUser() [confirm cookie retained]
+    API->>BE: GET /api/auth/me
+    BE-->>API: 200 { id, username, email }
+    App-->>App: startTrackerSession() + mount <Tracker key={user.id} />
 
-This is a frontend visibility gate, not backend authorization. Existing `/api/users/**`, workouts, exercises, exercise sets, nutrition, and body-weight APIs remain publicly accessible as documented in Task 2.2.2. Some services still select the existing demo user. Signing in as another user does not make those services account-specific yet.
+    App->>API: logout()
+    API->>BE: GET /api/auth/csrf
+    BE-->>API: 200 { headerName, token }
+    API->>BE: POST /api/auth/logout (X-CSRF-TOKEN + JSESSIONID)
+    BE-->>API: 204 No Content
+```
 
-Task 2.3 must derive ownership from the authenticated principal, require authentication where appropriate, restrict user directory access, and reject access to another user's data. This task does not add session polling or cross-tab logout synchronization; the server is checked on startup/refresh and after login. Rate limiting, account reset/verification, and deployment hardening remain future work. Legacy plaintext accounts continue to be rejected by the backend.
+### Login (`src/components/Login.jsx`)
+- Validates non-blank `username` (<= 255 chars after trim) and `password` (<= 72 UTF-8 bytes via `TextEncoder`).
+- Guards against double-submit via an `inFlight` ref and disabled `<fieldset disabled={submitting}>`.
+- Sends `POST /api/auth/login` with trimmed `username` and exact `password`, then immediately verifies cookie retention via `GET /api/auth/me`. If `/me` returns `null`, surfaces a cookie-retention error instead of entering the tracker.
+- Clears the `password` field on failure while keeping it masked.
 
-No database/schema changes, commits, pushes, or deployment were performed.
+### Registration (`src/components/Register.jsx`)
+- Validates `username` (<= 255 chars), `email` (<= 254 chars, format check), `password` (>= 8 Unicode code points via `Array.from` and <= 72 UTF-8 bytes via `TextEncoder`), and `confirmPassword` match. `confirmPassword` stays client-side and is never sent to `/api/auth/register`.
+- Uses an `inFlight` ref guard and disables inputs while submitting.
+- On `201`, clears all fields and switches to the Login view with a confirmation notice without automatically signing the user in.
+
+---
+
+## 5. Session Persistence Behavior
+
+- On initial load and manual retry (`Try again`), `App` runs `getCurrentUser({ signal: controller.signal })` (`GET /api/auth/me`, `cache: 'no-store'`), aborting stale checks on unmount or re-trigger.
+- HTTP `200` calls `handleAuthenticated(user)` and mounts `Tracker`.
+- HTTP `401` transitions cleanly to `guest` (`Login`) with zero automatic retry loops.
+- Network errors (`TypeError`) or `5xx` responses move to `session.status = 'error'` (`Connection unavailable`) with a manual `Try again` button rather than misleadingly claiming the user is logged out.
+
+---
+
+## 6. Logout Flow
+
+- `Header` triggers `handleLogout` in `src/App.jsx`, guarded by `logoutInFlight` ref.
+- `logout()` retrieves a fresh CSRF token, sends `POST /api/auth/logout`, and expects `204 No Content` without attempting JSON parsing.
+- Only after `logout()` succeeds:
+  - Clears any section hash (`window.history.replaceState(...)`) so a subsequent user on the same browser opens `#overview` rather than the previous user's active tab.
+  - Calls `showGuest({ message: 'You have been logged out.' })`, stopping `trackerSession` and unmounting `Tracker`.
+- If `POST /api/auth/logout` fails, `Tracker` stays mounted with a visible `logoutError` so the user can retry instead of falsely assuming they were signed out.
+
+---
+
+## 7. HTTP `401` Handling and Session Expiration
+
+When a user is authenticated, `handleAuthenticated` starts a scoped `trackerSession` via `startTrackerSession(onExpired)` (aborting any prior scope's `AbortController`):
+
+- All private tracker reads and mutations (`getWorkoutLogs`, `getWorkoutHistory`, `getExerciseProgress`, `getNutritionLogs`, `getBodyWeightLogs`, and their create/update/delete calls) run through `privateRequest(callerSignal)`:
+  1. `privateRequest` captures the current `trackerSession` reference once when the request starts, and combines that session's `AbortController` signal with `callerSignal` using `AbortSignal.any` when both are present.
+  2. In `privateRequest.fetch`, a `finally` block calls `signal?.throwIfAborted()` after `apiFetch` settles; if the response is HTTP `401`, it also verifies `session && trackerSession === session` before clearing `trackerSession`, aborting `session.controller`, calling `session.onExpired()`, and calling `signal.throwIfAborted()`.
+  3. In `privateRequest.json`, a `finally` block calls `signal?.throwIfAborted()` again after `response.json()` resolves before returning parsed data to callers.
+  4. Because `startTrackerSession`, logout, and expiration abort the captured session's signal—and `401` handling verifies `trackerSession === session`—stale responses or delayed JSON reads are discarded even if an underlying `fetch` call does not stop immediately upon abort.
+- When `onExpired()` runs, `App` unmounts `Tracker` and returns to `Login` with `"Your session has expired. Please sign in again."` **while preserving the current URL hash** (`#workouts`, `#nutrition`, etc.) so re-authentication returns the user to the same section.
+- Failures on `/api/auth/me`, `/api/auth/login`, `/api/auth/register`, or public `/api/exercises` reads do **not** trigger `onExpired()`. Temporary CSRF fetch failures and offline network errors also keep the active tracker session mounted.
+
+---
+
+## 8. HTTP `429` Handling and `Retry-After` Messaging
+
+`buildRateLimitMessage` in `src/services/api.js` handles rate-limited responses (`429 Too Many Requests`) across `/api/auth/csrf`, `/api/auth/login`, `/api/auth/register`, and tracker endpoints without automatically retrying:
+
+- Reads the `Retry-After` response header (supporting integer seconds or HTTP-date timestamps), falling back to JSON `retryAfterSeconds` if absent, clamped to `86,400` seconds (`24` hours).
+- Formats safe, endpoint-specific countdown guidance (`Please wait 1 second`, `Please wait N seconds`, `Please wait about N minute(s)`, or `Please wait a moment and try again.`).
+- Never echoes arbitrary server text.
+
+---
+
+## 9. Error Handling
+
+- **`checkAuthResponse`**:
+  - `400`: generic validation prompt (`Please check your details and try again.`)
+  - `401` on login: `Invalid username or password.`
+  - `403`: `Your session could not be verified. Please try again.`
+  - `409` on registration: displays only allowlisted messages (`Username is already in use` or `Email is already in use`) or a generic fallback
+  - `429`: normalized `Retry-After` wait message
+- **Offline / network errors (`TypeError`)**: Normalized across login, registration, logout, create forms, and history/chart collections without leaking raw error stacks.
+
+---
+
+## 10. Relevant Tests and Commands
+
+Authentication, CSRF, session expiration, rate-limit UI, hash navigation, and strict CSP compliance are covered by:
+- Unit & mocked-API suites: `tests/auth-validation.test.mjs`, `tests/auth-api.test.mjs`, `tests/navigation.test.mjs`
+- Headless browser suites: `tests/session-expiration.browser.test.mjs`, `tests/navigation.browser.test.mjs`, `tests/csp.browser.test.mjs`, plus mutation `401`/CSRF scenarios in `tests/workout-workflow.browser.test.mjs`, `tests/nutrition-edit.browser.test.mjs`, and `tests/body-weight-edit.browser.test.mjs`
+
+Run sequentially from `frontend/` (do not run `npm test` and `npm run build` concurrently):
+
+```powershell
+Set-Location frontend
+npm run lint
+npm test
+npm run build
+```
+
+Browser tests require Chrome or Edge (`CHROME_BIN` if installed in a nonstandard path); if no browser binary is detected, browser scenarios skip cleanly under `node:test`. On Linux containers/runners where Chrome sandboxing is blocked, set `GYM_PROGRESS_CHROME_NO_SANDBOX=1`.
