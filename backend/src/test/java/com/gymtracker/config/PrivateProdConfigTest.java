@@ -40,7 +40,6 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -686,18 +685,54 @@ class PrivateProdConfigTest {
                 tempLogDir.toAbsolutePath().toString()))
                 .isEqualTo(tempLogDir.toAbsolutePath().normalize());
 
-        // Valid Windows local path & POSIX path (deterministic across OSes via explicit parser check for POSIX).
-        assertThat(PrivateProdLoggingEnvironmentPostProcessor.validateLogDirectory("C:\\logs"))
-                .isEqualTo(Paths.get("C:\\logs"));
+        // Deterministic cross-OS checks via injected pathParser (simulates both Windows and Linux Path semantics).
+        Path windowsRootMock = mock(Path.class);
+        when(windowsRootMock.toString()).thenReturn("C:\\");
+        Path windowsMockPath = mock(Path.class);
+        when(windowsMockPath.isAbsolute()).thenReturn(true);
+        when(windowsMockPath.getNameCount()).thenReturn(1);
+        when(windowsMockPath.getRoot()).thenReturn(windowsRootMock);
+        when(windowsMockPath.iterator()).thenReturn(java.util.List.of(Path.of("logs")).iterator());
+        when(windowsMockPath.normalize()).thenReturn(windowsMockPath);
+        assertThat(PrivateProdLoggingEnvironmentPostProcessor.validateLogDirectory(
+                "C:\\logs", p -> windowsMockPath))
+                .isSameAs(windowsMockPath);
+
+        // Under Linux/Unix Path semantics, a Windows drive path like "C:\logs" is relative and must be rejected.
+        Path linuxRelativeWindowsPath = mock(Path.class);
+        when(linuxRelativeWindowsPath.isAbsolute()).thenReturn(false);
+        when(linuxRelativeWindowsPath.getRoot()).thenReturn(null);
+        assertThatThrownBy(() -> PrivateProdLoggingEnvironmentPostProcessor.validateLogDirectory(
+                "C:\\logs", p -> linuxRelativeWindowsPath))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("GYM_LOG_DIR / gym.logging.dir in private-prod must be an explicit absolute path.");
+
+        Path posixRootMock = mock(Path.class);
+        when(posixRootMock.toString()).thenReturn("/");
         Path posixMockPath = mock(Path.class);
         when(posixMockPath.isAbsolute()).thenReturn(true);
         when(posixMockPath.getNameCount()).thenReturn(3);
-        when(posixMockPath.getRoot()).thenReturn(Path.of("/"));
+        when(posixMockPath.getRoot()).thenReturn(posixRootMock);
         when(posixMockPath.iterator()).thenReturn(java.util.List.of(Path.of("var"), Path.of("log"), Path.of("gym-tracker")).iterator());
         when(posixMockPath.normalize()).thenReturn(posixMockPath);
         assertThat(PrivateProdLoggingEnvironmentPostProcessor.validateLogDirectory(
                 "/var/log/gym-tracker", p -> posixMockPath))
                 .isSameAs(posixMockPath);
+
+        // Real host-OS Path::of verification for native absolute vs foreign-OS non-absolute paths.
+        if (Path.of("C:\\logs").isAbsolute()) {
+            assertThat(PrivateProdLoggingEnvironmentPostProcessor.validateLogDirectory("C:\\logs"))
+                    .isEqualTo(Path.of("C:\\logs"));
+            assertThatThrownBy(() -> PrivateProdLoggingEnvironmentPostProcessor.validateLogDirectory("/var/log/gym-tracker"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("GYM_LOG_DIR / gym.logging.dir in private-prod must be an explicit absolute path.");
+        } else {
+            assertThat(PrivateProdLoggingEnvironmentPostProcessor.validateLogDirectory("/var/log/gym-tracker"))
+                    .isEqualTo(Path.of("/var/log/gym-tracker"));
+            assertThatThrownBy(() -> PrivateProdLoggingEnvironmentPostProcessor.validateLogDirectory("C:\\logs"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("GYM_LOG_DIR / gym.logging.dir in private-prod must be an explicit absolute path.");
+        }
 
         // Real SpringApplication lifecycle (WebApplicationType.NONE) rejections BEFORE Logback touches disk:
         SpringApplication missingDirApp = new SpringApplication(PrivateProdConfig.class);
