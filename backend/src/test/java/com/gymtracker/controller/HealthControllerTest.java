@@ -4,9 +4,19 @@ import com.gymtracker.config.SecurityConfig;
 import com.gymtracker.security.LoginAuthenticationProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.context.LifecycleProperties;
+import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.web.server.Shutdown;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -15,6 +25,8 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -28,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class HealthControllerTest {
 
     @Autowired private MockMvc mvc;
+    @Autowired private ApplicationContext applicationContext;
     @Autowired private HealthController healthController;
     @MockBean private LoginAuthenticationProvider loginAuthenticationProvider;
     @MockBean private DataSource dataSource;
@@ -113,5 +126,64 @@ class HealthControllerTest {
         mvc.perform(get("/api/health/details")).andExpect(status().isUnauthorized());
         mvc.perform(get("/actuator/health")).andExpect(status().isUnauthorized());
         mvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void readinessTransitionsTo503DownWhenContextClosedEventIsPublished() throws Exception {
+        Connection connection = mock(Connection.class);
+        Statement statement = mock(Statement.class);
+        ResultSet resultSet = mock(ResultSet.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.createStatement()).thenReturn(statement);
+        when(statement.executeQuery("SELECT 1")).thenReturn(resultSet);
+        when(resultSet.next()).thenReturn(true);
+        when(resultSet.getInt(1)).thenReturn(1);
+
+        try {
+            mvc.perform(get("/api/health/ready"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(content().json("{\"status\":\"UP\"}", true));
+
+            clearInvocations(dataSource);
+            applicationContext.publishEvent(new ContextClosedEvent(applicationContext));
+
+            mvc.perform(get("/api/health/ready"))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(content().json("{\"status\":\"DOWN\"}", true));
+            verifyNoInteractions(dataSource);
+
+            mvc.perform(get("/api/health/live"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(content().json("{\"status\":\"UP\"}", true));
+        } finally {
+            healthController.setAcceptingTraffic(true);
+        }
+    }
+
+    @Test
+    void gracefulShutdownAndLifecycleTimeoutAreConfiguredInDefaultAndPrivateProdProfiles() throws Exception {
+        YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
+        List<PropertySource<?>> baseSources = loader.load("application", new ClassPathResource("application.yml"));
+        List<PropertySource<?>> privateProdSources = loader.load(
+                "application-private-prod", new ClassPathResource("application-private-prod.yml"));
+
+        MockEnvironment defaultEnv = new MockEnvironment();
+        baseSources.forEach(ps -> defaultEnv.getPropertySources().addLast(ps));
+        assertGracefulShutdownConfigured(defaultEnv);
+
+        MockEnvironment privateProdEnv = new MockEnvironment();
+        privateProdSources.forEach(ps -> privateProdEnv.getPropertySources().addLast(ps));
+        baseSources.forEach(ps -> privateProdEnv.getPropertySources().addLast(ps));
+        assertGracefulShutdownConfigured(privateProdEnv);
+    }
+
+    private static void assertGracefulShutdownConfigured(MockEnvironment env) {
+        ServerProperties server = Binder.get(env).bindOrCreate("server", ServerProperties.class);
+        LifecycleProperties lifecycle = Binder.get(env).bindOrCreate("spring.lifecycle", LifecycleProperties.class);
+        assertEquals(Shutdown.GRACEFUL, server.getShutdown());
+        assertEquals(Duration.ofSeconds(30), lifecycle.getTimeoutPerShutdownPhase());
     }
 }
