@@ -61,6 +61,7 @@ async function errorCatchAndReloadScenario() {
   }
 
   try {
+    let idReads = 0
     window.fetch = async (url) => {
       const path = new URL(url, window.location.href).pathname
       if (path === '/api/auth/me') {
@@ -69,7 +70,9 @@ async function errorCatchAndReloadScenario() {
           status: 200,
           async json() {
             return {
+              // Return a valid ID for /me contract validation, then throw during <Tracker> render.
               get id() {
+                if (++idReads === 1) return 11
                 throw new Error('Sensitive token xyz-secret-987')
               },
               username: 'alice',

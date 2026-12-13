@@ -239,8 +239,13 @@ function App() {
         else showGuest()
       } catch (err) {
         if (!controller.signal.aborted && err.name !== 'AbortError') {
-          setSession({ status: 'error', user: null,
-            error: 'Unable to check your session. Make sure the backend is running, then try again.' })
+          setSession({
+            status: 'error',
+            user: null,
+            error: err.name === 'TimeoutError'
+              ? err.message
+              : 'Unable to check your session. Make sure the backend is running, then try again.',
+          })
         }
       }
     }

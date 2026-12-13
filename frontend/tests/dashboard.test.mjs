@@ -12,8 +12,10 @@ test('workout count data uses the owner-scoped workout collection and never requ
   const [url, options] = fetch.mock.calls[0].arguments
   assert.equal(url, '/api/workout-logs')
   assert.equal(options.credentials, 'include')
-  assert.equal(options.signal, session.signal)
   assert.equal(options.cache, 'no-store')
+  assert.equal(options.signal.aborted, false)
+  session.abort()
+  assert.equal(options.signal.aborted, true)
 })
 
 test('measurement dates take priority over IDs and a higher ID breaks same-day ties', () => {

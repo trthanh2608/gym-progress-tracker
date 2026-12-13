@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  createBodyWeightLog, createNutritionLog, createWorkoutLog, deleteExerciseSet, deleteWorkoutLog,
-  getBodyWeightLogs, getCurrentUser, getExerciseProgress, getExercises, getNutritionLogs, getWorkoutHistory,
-  login, logout, register, startTrackerSession, updateExerciseSet,
+  createBodyWeightLog, createNutritionLog, createWorkoutLog, DEFAULT_MUTATION_TIMEOUT_MS, DEFAULT_READ_TIMEOUT_MS,
+  deleteExerciseSet, deleteWorkoutLog, getBodyWeightLogs, getCurrentUser, getExerciseProgress, getExercises,
+  getNutritionLogs, getWorkoutHistory, getWorkoutLogs, login, logout, register, startTrackerSession, updateExerciseSet,
 } from '../src/services/api.js'
 
 const base = '/api'
@@ -27,7 +27,9 @@ test('/me restores public user details with cookies, cache prevention, and cance
   assert.equal(url, `${base}/auth/me`)
   assert.equal(options.credentials, 'include')
   assert.equal(options.cache, 'no-store')
-  assert.equal(options.signal, controller.signal)
+  assert.equal(options.signal.aborted, false)
+  controller.abort()
+  assert.equal(options.signal.aborted, true)
 })
 
 test('/me server failures are not treated as an anonymous session', async (t) => {
@@ -155,8 +157,12 @@ test('existing workout, set, nutrition, and weight writes retain their payloads 
 
 function deferredResponse() {
   let resolve
-  const promise = new Promise(complete => { resolve = complete })
-  return { promise, resolve }
+  let reject
+  const promise = new Promise((complete, fail) => {
+    resolve = complete
+    reject = fail
+  })
+  return { promise, resolve, reject }
 }
 
 test('simultaneous private 401 responses expire the current tracker once and abort all its requests', async (t) => {
@@ -420,4 +426,344 @@ test('deleteWorkoutLog 401 expires the active tracker once and ignores stale res
 
   await assert.rejects(deleteWorkoutLog(10), { name: 'AbortError' })
   assert.equal(newExpired.mock.callCount(), 1)
+})
+
+function abortablePending(signal) {
+  return new Promise((_, reject) => {
+    const fail = () => reject(new DOMException('Aborted', 'AbortError'))
+    if (signal?.aborted) {
+      fail()
+      return
+    }
+    signal?.addEventListener('abort', fail, { once: true })
+  })
+}
+
+test('default read and mutation timeout budgets are configured and GET timeout throws TimeoutError without aborting session or siblings', async (t) => {
+  assert.equal(DEFAULT_READ_TIMEOUT_MS, 15_000)
+  assert.equal(DEFAULT_MUTATION_TIMEOUT_MS, 20_000)
+
+  const expired = t.mock.fn()
+  t.after(startTrackerSession(expired))
+  const slowFetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/workout-logs')) {
+      return abortablePending(options.signal)
+    }
+    return json([{ id: 1, weight: 70, logDate: '2026-11-16' }])
+  })
+
+  await assert.rejects(getWorkoutLogs({ timeoutMs: 15 }), (err) => {
+    assert.equal(err.name, 'TimeoutError')
+    assert.match(err.message, /timed out/i)
+    assert.doesNotMatch(err.message, /may still have been saved/i)
+    return true
+  })
+
+  assert.equal(expired.mock.callCount(), 0)
+  assert.deepEqual(await getBodyWeightLogs(), [{ id: 1, weight: 70, logDate: '2026-11-16' }])
+  assert.equal(slowFetch.mock.callCount(), 2)
+})
+
+test('mutation timeout after dispatch throws ambiguous TimeoutError without retrying', async (t) => {
+  t.after(startTrackerSession(t.mock.fn()))
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/csrf')) return json({ headerName: 'X-CSRF-TOKEN', token: 'tok' })
+    return abortablePending(options.signal)
+  })
+
+  await assert.rejects(createWorkoutLog({ exerciseId: 1, weight: 60, reps: 8 }, { timeoutMs: 15 }), (err) => {
+    assert.equal(err.name, 'TimeoutError')
+    assert.match(err.message, /may still have been saved/i)
+    assert.match(err.message, /refresh to check/i)
+    assert.doesNotMatch(err.message, /rolled back/i)
+    return true
+  })
+  assert.equal(fetch.mock.callCount(), 2)
+})
+
+test('auth mutation timeouts after dispatch produce clear uncertain-outcome guidance without retrying', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/csrf')) return json({ headerName: 'X-CSRF-TOKEN', token: 'tok' })
+    return abortablePending(options.signal)
+  })
+
+  await assert.rejects(login(credentials, { timeoutMs: 15 }), (err) => {
+    assert.equal(err.name, 'TimeoutError')
+    assert.match(err.message, /Sign-in timed out/i)
+    assert.match(err.message, /check your session/i)
+    return true
+  })
+  await assert.rejects(register({ ...credentials, email: publicUser.email }, { timeoutMs: 15 }), (err) => {
+    assert.equal(err.name, 'TimeoutError')
+    assert.match(err.message, /Account creation timed out/i)
+    assert.match(err.message, /may still have been created/i)
+    return true
+  })
+  await assert.rejects(logout({ timeoutMs: 15 }), (err) => {
+    assert.equal(err.name, 'TimeoutError')
+    assert.match(err.message, /Sign-out timed out/i)
+    assert.match(err.message, /session state/i)
+    return true
+  })
+  assert.equal(fetch.mock.callCount(), 6)
+})
+
+test('timeout during CSRF retrieval does not dispatch the mutation or claim ambiguous commit', async (t) => {
+  t.after(startTrackerSession(t.mock.fn()))
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url, options) => abortablePending(options.signal))
+
+  await assert.rejects(createBodyWeightLog({ logDate: '2026-11-16', weight: 72 }, { timeoutMs: 15 }), (err) => {
+    assert.equal(err.name, 'TimeoutError')
+    assert.equal(err.message, 'The request timed out. Check your connection and try again.')
+    return true
+  })
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(fetch.mock.calls[0].arguments[0], `${base}/auth/csrf`)
+})
+
+test('caller abort and session abort remain AbortError and first abort reason wins across composed signals', async (t) => {
+  // 1. Caller aborts before timeout -> AbortError
+  const caller = new AbortController()
+  t.mock.method(globalThis, 'fetch', (_url, options) => abortablePending(options.signal))
+  const callerReq = getExercises({ signal: caller.signal, timeoutMs: 25 })
+  caller.abort()
+  await assert.rejects(callerReq, { name: 'AbortError' })
+
+  // 2. Session aborts before timeout -> AbortError
+  const stopSession = startTrackerSession(t.mock.fn())
+  t.after(stopSession)
+  const sessionReq = getWorkoutLogs({ timeoutMs: 25 })
+  stopSession()
+  await assert.rejects(sessionReq, { name: 'AbortError' })
+
+  // 3. Timeout fires first, then caller aborts later while fetch ignores abort -> TimeoutError still wins
+  const lateCaller = new AbortController()
+  const hung = deferredResponse()
+  const timedOutSignal = deferredResponse()
+  let observedSignal
+  t.mock.method(globalThis, 'fetch', (_url, options) => {
+    observedSignal = options.signal
+    options.signal.addEventListener('abort', () => timedOutSignal.resolve(), { once: true })
+    return hung.promise
+  })
+  const timedOutFirst = getExercises({ signal: lateCaller.signal, timeoutMs: 15 })
+  await timedOutSignal.promise
+  lateCaller.abort()
+  hung.resolve(json([]))
+  await assert.rejects(timedOutFirst, { name: 'TimeoutError' })
+  assert.equal(observedSignal.aborted, true)
+
+  // 4. Caller aborts first, then timeout window elapses -> AbortError still wins
+  const earlyCaller = new AbortController()
+  const hung2 = deferredResponse()
+  t.mock.method(globalThis, 'fetch', () => hung2.promise)
+  const abortedFirst = getExercises({ signal: earlyCaller.signal, timeoutMs: 15 })
+  earlyCaller.abort()
+  await new Promise((resolve) => setTimeout(resolve, 40))
+  hung2.resolve(json([]))
+  await assert.rejects(abortedFirst, { name: 'AbortError' })
+})
+
+test('timeout timer is cleared after both successful completion and failure', async (t) => {
+  const scheduled = []
+  const cleared = []
+  const originalSetTimeout = globalThis.setTimeout
+  const originalClearTimeout = globalThis.clearTimeout
+
+  t.after(() => {
+    globalThis.setTimeout = originalSetTimeout
+    globalThis.clearTimeout = originalClearTimeout
+  })
+
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    const id = originalSetTimeout(fn, ms, ...args)
+    scheduled.push(id)
+    return id
+  }
+  globalThis.clearTimeout = (id) => {
+    cleared.push(id)
+    return originalClearTimeout(id)
+  }
+
+  t.mock.method(globalThis, 'fetch', async () => json([]))
+  await getExercises()
+  assert.equal(scheduled.length, 1)
+  assert.deepEqual(cleared, scheduled)
+
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Network failure')
+  })
+  await assert.rejects(getExercises(), TypeError)
+  assert.equal(scheduled.length, 2)
+  assert.deepEqual(cleared, scheduled)
+})
+
+test('malformed JSON or HTML on 200 responses produces a sanitized error without leaking parser details', async (t) => {
+  t.after(startTrackerSession(t.mock.fn()))
+  t.mock.method(globalThis, 'fetch', async () => new Response('<html><body>Bad Gateway SECRET_HTML</body></html>', {
+    status: 200,
+    headers: { 'Content-Type': 'text/html' },
+  }))
+
+  await assert.rejects(getExercises(), (err) => {
+    assert.equal(err.message, 'The server returned an unexpected response. Please try again.')
+    assert.doesNotMatch(err.message, /SyntaxError|Unexpected token|SECRET_HTML|html/i)
+    return true
+  })
+
+  await assert.rejects(getWorkoutHistory(), (err) => {
+    assert.equal(err.message, 'The server returned an unexpected response. Please try again.')
+    assert.doesNotMatch(err.message, /SyntaxError|SECRET_HTML/i)
+    return true
+  })
+
+  t.mock.method(globalThis, 'fetch', async () => new Response('{broken json', {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  }))
+  await assert.rejects(getCurrentUser(), (err) => {
+    assert.equal(err.message, 'The server returned an unexpected response. Please try again.')
+    assert.doesNotMatch(err.message, /SyntaxError|broken/i)
+    return true
+  })
+})
+
+test('malformed error JSON does not mask 409, 429 Retry-After, or 5xx status handling', async (t) => {
+  t.after(startTrackerSession(t.mock.fn()))
+  const invalidJsonResponse = (status, headers = {}) => new Response('<html>not-json</html>', {
+    status,
+    headers: { 'Content-Type': 'text/html', ...headers },
+  })
+
+  t.mock.method(globalThis, 'fetch', async (url) => url.endsWith('/csrf')
+    ? json({ headerName: 'X-CSRF-TOKEN', token: 'tok' })
+    : invalidJsonResponse(409))
+  await assert.rejects(register({ ...credentials, email: publicUser.email }), {
+    message: 'That username or email is already in use. Please try another.',
+  })
+
+  t.mock.method(globalThis, 'fetch', async (url) => url.endsWith('/csrf')
+    ? json({ headerName: 'X-CSRF-TOKEN', token: 'tok' })
+    : invalidJsonResponse(429, { 'Retry-After': '19' }))
+  await assert.rejects(login(credentials), {
+    message: 'Too many sign-in attempts. Please wait 19 seconds and try again.',
+  })
+
+  t.mock.method(globalThis, 'fetch', async (url) => url.endsWith('/csrf')
+    ? json({ headerName: 'X-CSRF-TOKEN', token: 'tok' })
+    : invalidJsonResponse(502))
+  await assert.rejects(createWorkoutLog({ exerciseId: 1, weight: 50, reps: 5 }), {
+    message: 'Could not save this workout. Please try again.',
+  })
+})
+
+test('HTTP 204 DELETE and logout succeed without calling response.json', async (t) => {
+  t.after(startTrackerSession(t.mock.fn()))
+  const noJson204 = {
+    ok: true,
+    status: 204,
+    async json() {
+      throw new Error('json() must not be called for 204 responses')
+    },
+  }
+  t.mock.method(globalThis, 'fetch', async (url) => url.endsWith('/csrf')
+    ? json({ headerName: 'X-CSRF-TOKEN', token: 'tok' })
+    : noJson204)
+
+  assert.equal(await deleteExerciseSet(5), undefined)
+  assert.equal(await logout(), undefined)
+})
+
+test('cancellation or timeout during response body read preserves AbortError and TimeoutError', async (t) => {
+  const caller = new AbortController()
+  const bodyDeferred = deferredResponse()
+  const readingStarted = deferredResponse()
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    status: 200,
+    json: () => {
+      readingStarted.resolve()
+      return bodyDeferred.promise
+    },
+  }))
+
+  const abortedRead = getExercises({ signal: caller.signal, timeoutMs: 500 })
+  await readingStarted.promise
+  caller.abort()
+  bodyDeferred.reject(new SyntaxError('Body aborted'))
+  await assert.rejects(abortedRead, { name: 'AbortError' })
+
+  const hungBody = deferredResponse()
+  const timedOutSignal = deferredResponse()
+  const hungReadingStarted = deferredResponse()
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    options.signal.addEventListener('abort', () => timedOutSignal.resolve(), { once: true })
+    return {
+      ok: true,
+      status: 200,
+      json: () => {
+        hungReadingStarted.resolve()
+        return hungBody.promise
+      },
+    }
+  })
+  const timedOutRead = getExercises({ timeoutMs: 15 })
+  await hungReadingStarted.promise
+  await timedOutSignal.promise
+  hungBody.reject(new Error('Stream closed after timeout'))
+  await assert.rejects(timedOutRead, { name: 'TimeoutError' })
+})
+
+test('/api/auth/me validates user contract and rejects invalid payloads without authenticating', async (t) => {
+  for (const valid of [
+    publicUser,
+    { id: 1, username: 'alice' },
+    { id: 2, username: 'bob', email: null },
+  ]) {
+    t.mock.method(globalThis, 'fetch', async () => json(valid))
+    assert.deepEqual(await getCurrentUser(), valid)
+  }
+
+  for (const invalid of [
+    null,
+    [],
+    {},
+    { id: '42', username: 'alice', email: 'a@b.test' },
+    { id: 0, username: 'alice' },
+    { id: -5, username: 'alice' },
+    { id: 1.5, username: 'alice' },
+    { id: 42, username: '' },
+    { id: 42, username: '   ' },
+    { id: 42, username: 'alice', email: 123 },
+  ]) {
+    t.mock.method(globalThis, 'fetch', async () => json(invalid))
+    await assert.rejects(getCurrentUser(), {
+      message: 'Unable to check your session. Please try again.',
+    })
+  }
+})
+
+test('login, register, and logout support optional AbortSignal and GET endpoints handle 429 Retry-After', async (t) => {
+  const loginAbort = new AbortController()
+  t.mock.method(globalThis, 'fetch', async (_url, options) => abortablePending(options.signal))
+  const loginPromise = login(credentials, { signal: loginAbort.signal })
+  loginAbort.abort()
+  await assert.rejects(loginPromise, { name: 'AbortError' })
+
+  const regAbort = new AbortController()
+  const regPromise = register({ ...credentials, email: publicUser.email }, { signal: regAbort.signal })
+  regAbort.abort()
+  await assert.rejects(regPromise, { name: 'AbortError' })
+
+  const logoutAbort = new AbortController()
+  const logoutPromise = logout({ signal: logoutAbort.signal })
+  logoutAbort.abort()
+  await assert.rejects(logoutPromise, { name: 'AbortError' })
+
+  t.after(startTrackerSession(t.mock.fn()))
+  const get429Fetch = t.mock.method(globalThis, 'fetch', async () => rateLimited({ 'Retry-After': '12' }))
+  await assert.rejects(getWorkoutHistory(), {
+    message: 'Too many requests. Please wait 12 seconds and try again.',
+  })
+  assert.equal(get429Fetch.mock.callCount(), 1)
 })
