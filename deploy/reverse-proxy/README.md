@@ -120,7 +120,7 @@ Both return `Cache-Control: no-store` and omit DB URLs, credentials, SQL errors,
 
 | Aspect | Local Dev / Loopback Demo | Private / Production Deployment |
 | --- | --- | --- |
-| Frontend serving | Vite dev/preview (`http://127.0.0.1`) or `private_https_proxy.mjs` | Nginx/Caddy serving built `frontend/dist` over HTTPS |
+| Frontend serving | Vite dev (`http://localhost:5173`) or loopback demo / `private_https_proxy.mjs` (`127.0.0.1`) | Nginx/Caddy serving built `frontend/dist` over HTTPS |
 | TLS | None (dev) or ephemeral local OpenSSL CA (`--https-rehearsal`) | CA-signed certificate with automated rotation |
 | Proxy trust | `gym.security.proxy.mode=direct` (or `trusted-proxy` in `--https-rehearsal`) | `trusted-proxy`, `require-trusted-proxy=true`, `shared-secret` |
 | HSTS | Not sent on HTTP; sent in `--https-rehearsal` | Sent (`max-age=31536000; includeSubDomains`) |

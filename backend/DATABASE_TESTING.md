@@ -49,14 +49,14 @@ JDBC index metadata showed that `users.id` was the only uniquely indexed user co
 
 Docker was unavailable in the environment used for this task. This profile uses H2 and verifies application-level transaction boundaries, entity mappings, and repository behavior. MySQL-specific row locking, collations, SQL modes, and migration behavior require a separate disposable MySQL run.
 
-`DatabaseConstraintIT` uses the same isolation and exercises current registration behavior and test-only constraints. The [Task 2.7.2 audit and migration plan](DATABASE_CONSTRAINTS.md) explains the findings and the checks needed before a MySQL migration.
+`DatabaseConstraintIT` uses the same isolation and exercises current registration behavior and test-only constraints. The [Database constraint audit](DATABASE_CONSTRAINTS.md) explains the findings and the checks needed before a MySQL migration.
 
-The [Task 2.7.3A migration review](migration-review/README.md) includes the MySQL SQL drafts and the separate disposable Windows MySQL rehearsal.
+The [MySQL migration review](migration-review/README.md) includes the MySQL SQL drafts and the separate disposable Windows MySQL rehearsal.
 
-The [Task 2.7.3B Flyway rehearsal](migration-review/FLYWAY_REHEARSAL.md) adds opt-in migration history, failure recovery, and HTTP registration concurrency checks on a separate disposable MySQL process.
+The [Flyway rehearsal](migration-review/FLYWAY_REHEARSAL.md) adds opt-in migration history, failure recovery, and HTTP registration concurrency checks on a separate disposable MySQL process.
 
 The current [Strategy B application rehearsal](migration-review/STRATEGY_B_APPLICATION.md) uses the real Boot application, JPA repositories and generated unique columns on disposable MySQL. The launcher stages only V1 and the Strategy B V2 for this path. The binary-key V2/V3 and their suite are retained as historical evidence.
 
-[Task 2.7.3D](migration-review/CONTROLLED_UPGRADE.md) adds read-only preflight on synthetic data, real loopback HTTP smoke tests, bounded metadata-lock measurements and a future upgrade runbook.
+The [Controlled upgrade rehearsal](migration-review/CONTROLLED_UPGRADE.md) adds read-only preflight on synthetic data, real loopback HTTP smoke tests, bounded metadata-lock measurements and a future upgrade runbook.
 
-[Task 2.7.3E](migration-review/BACKUP_RESTORE_WINDOWS.md) provides the Windows backup and disposable restore procedure, a read-only manifest and the evidence required before any authorized upgrade.
+The [Windows backup and restore guide](migration-review/BACKUP_RESTORE_WINDOWS.md) provides the Windows backup and disposable restore procedure, a read-only manifest and the evidence required before any authorized upgrade.

@@ -84,7 +84,7 @@ Spring's generic `server.forward-headers-strategy` must remain `none` (startup f
 | Property | Default | Behavior |
 | --- | --- | --- |
 | `gym.security.proxy.mode` | `direct` | `direct` ignores all `X-Forwarded-*`, `Forwarded`, and `X-Real-IP` headers. `trusted-proxy` enables verified proxy processing. |
-| `gym.security.proxy.trusted-proxies` | `[]` | Required in `trusted-proxy` mode. Explicit IPv4/IPv6 literals only (no wildcards, no `0.0.0.0`, no `::`). |
+| `gym.security.proxy.trusted-proxies` | `[]` | Required in `trusted-proxy` mode. Single loopback/private IPv4 or IPv6 literals, or narrow canonical private/loopback CIDRs: IPv4 loopback/RFC1918 `/24`–`/32`, IPv6 loopback `::1/128`, and RFC4193 `/64`–`/128` (no wildcards, `0.0.0.0`, `::`, or broad/public ranges). |
 | `gym.security.proxy.allowed-hosts` | `[]` | Required in `trusted-proxy` mode. Explicit allowed hostnames (no wildcards). Mismatched `Host` or `X-Forwarded-Host` returns `400`. |
 | `gym.security.proxy.trusted-proto` | `https` | Verified `X-Forwarded-Proto` value required from the proxy (`http` is rejected when `https` is required). |
 | `gym.security.proxy.require-trusted-proxy` | `false` | When `true`, direct requests bypassing the verified proxy fail closed with `403`. |
