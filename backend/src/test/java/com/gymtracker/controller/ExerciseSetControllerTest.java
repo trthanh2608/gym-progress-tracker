@@ -156,7 +156,7 @@ class ExerciseSetControllerTest {
         }
         assertEquals(30.0, setB.getWeight());
         assertSame(workoutB, setB.getWorkoutLog());
-        verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+        verify(exerciseSetRepository, never()).saveAndFlush(any(ExerciseSet.class));
         verify(exerciseSetRepository, never()).delete(any(ExerciseSet.class));
     }
 
@@ -166,7 +166,7 @@ class ExerciseSetControllerTest {
             "\"workoutLog\":{\"id\":10,\"user\":{\"id\":22},\"workoutDate\":\"2000-01-01\"}"
     })
     void createSavesAFreshSetUnderTheOwnedParentDespiteClientIds(String parent) throws Exception {
-        when(exerciseSetRepository.save(any(ExerciseSet.class))).thenAnswer(call -> {
+        when(exerciseSetRepository.saveAndFlush(any(ExerciseSet.class))).thenAnswer(call -> {
             ExerciseSet created = call.getArgument(0);
             assertNull(created.getId());
             assertSame(workoutA, created.getWorkoutLog());
@@ -203,7 +203,7 @@ class ExerciseSetControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{" + parent + "," + FIELDS + "}"))
                 .andExpect(status().isNotFound())
                 .andExpect(content().json(WORKOUT_NOT_FOUND, true));
-        verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+        verify(exerciseSetRepository, never()).saveAndFlush(any(ExerciseSet.class));
     }
 
     @ParameterizedTest
@@ -225,7 +225,7 @@ class ExerciseSetControllerTest {
     })
     void updateExerciseSet_validJson_preservesWorkoutLogAndReturnsDecimalWeight(String requestBody)
             throws Exception {
-        when(exerciseSetRepository.save(setA)).thenReturn(setA);
+        when(exerciseSetRepository.saveAndFlush(setA)).thenReturn(setA);
 
         mockMvc.perform(put(PATH + "/50").with(sessionUser(USER_A)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -240,8 +240,10 @@ class ExerciseSetControllerTest {
 
         assertSame(workoutA, setA.getWorkoutLog());
         assertEquals(30.0, setB.getWeight());
-        verify(exerciseSetRepository).save(setA);
-        verifyNoInteractions(workoutLogRepository);
+        verify(workoutLogRepository).findOwnedForUpdate(10L, USER_A.id());
+        verify(exerciseSetRepository).saveAndFlush(setA);
+        verify(workoutLogRepository, never()).save(any(WorkoutLog.class));
+        verify(workoutLogRepository, never()).delete(any(WorkoutLog.class));
     }
 
     @ParameterizedTest
@@ -276,7 +278,7 @@ class ExerciseSetControllerTest {
                 .andExpect(jsonPath("$.message").isNotEmpty());
 
         assertEquals(20.0, setA.getWeight());
-        verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+        verify(exerciseSetRepository, never()).saveAndFlush(any(ExerciseSet.class));
     }
 
     @Test
@@ -287,7 +289,7 @@ class ExerciseSetControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Set number is required"));
 
-        when(exerciseSetRepository.save(any(ExerciseSet.class))).thenAnswer(call -> {
+        when(exerciseSetRepository.saveAndFlush(any(ExerciseSet.class))).thenAnswer(call -> {
             ExerciseSet created = call.getArgument(0);
             created.setId(91L);
             return created;
@@ -309,16 +311,18 @@ class ExerciseSetControllerTest {
                         .content("{\"workoutLogId\":10,\"weight\":23.5,\"reps\":8,\"setNumber\":1}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409));
-        verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+        verify(exerciseSetRepository, never()).saveAndFlush(any(ExerciseSet.class));
     }
 
     @Test
     void deletingAnOwnedSetLeavesTheWorkoutAlone() throws Exception {
         mockMvc.perform(delete(PATH + "/50").with(sessionUser(USER_A)).with(csrf()))
                 .andExpect(status().isNoContent());
+        verify(workoutLogRepository).findOwnedForUpdate(10L, USER_A.id());
         verify(exerciseSetRepository).delete(setA);
         verify(exerciseSetRepository).flush();
-        verifyNoInteractions(workoutLogRepository);
+        verify(workoutLogRepository, never()).save(any(WorkoutLog.class));
+        verify(workoutLogRepository, never()).delete(any(WorkoutLog.class));
     }
 
     @Test
@@ -328,7 +332,9 @@ class ExerciseSetControllerTest {
         mockMvc.perform(delete(PATH + "/50").with(sessionUser(USER_A)).with(csrf()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Exercise set cannot be deleted while dependent records exist"));
-        verifyNoInteractions(workoutLogRepository);
+        verify(workoutLogRepository).findOwnedForUpdate(10L, USER_A.id());
+        verify(workoutLogRepository, never()).save(any(WorkoutLog.class));
+        verify(workoutLogRepository, never()).delete(any(WorkoutLog.class));
     }
 
     @ParameterizedTest

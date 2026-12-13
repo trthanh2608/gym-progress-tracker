@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 @Service
 public class ExerciseSetService {
 
+    private static final String WRITE_CONFLICT = "Exercise set conflicts with an existing record";
     private final ExerciseSetRepository exerciseSetRepository;
     private final WorkoutLogRepository workoutLogRepository;
 
@@ -74,32 +75,43 @@ public class ExerciseSetService {
             }
             resolvedSetNumber = request.setNumber();
         }
-        return exerciseSetRepository.save(new ExerciseSet(workout, resolvedSetNumber, request.weight(), request.reps()));
+        try {
+            return exerciseSetRepository.saveAndFlush(
+                    new ExerciseSet(workout, resolvedSetNumber, request.weight(), request.reps()));
+        } catch (DataIntegrityViolationException exception) {
+            throw new ConflictException(WRITE_CONFLICT);
+        }
     }
 
     @Transactional
     public ExerciseSet updateExerciseSet(Long id, ExerciseSetUpdateRequest request) {
-        ExerciseSet existing = findOwnedForUpdate(id);
+        Long userId = currentUserId();
+        ExerciseSet existing = lockOwnedSetWithParent(id, userId);
         if (request == null) {
             throw new BadRequestException("Request body cannot be null");
         }
         validateWeightAndReps(request.weight(), request.reps());
         validateSetNumber(request.setNumber(), true);
-        if (existing.getWorkoutLog() != null && existing.getWorkoutLog().getId() != null
-                && !request.setNumber().equals(existing.getSetNumber())
+        Long workoutId = existing.getWorkoutLog().getId();
+        if (!request.setNumber().equals(existing.getSetNumber())
                 && exerciseSetRepository.existsByWorkoutLog_IdAndSetNumberAndIdNot(
-                        existing.getWorkoutLog().getId(), request.setNumber(), existing.getId())) {
+                        workoutId, request.setNumber(), existing.getId())) {
             throw new ConflictException("Set number already exists for this workout");
         }
         existing.setWeight(request.weight());
         existing.setReps(request.reps());
         existing.setSetNumber(request.setNumber());
-        return exerciseSetRepository.save(existing);
+        try {
+            return exerciseSetRepository.saveAndFlush(existing);
+        } catch (DataIntegrityViolationException exception) {
+            throw new ConflictException(WRITE_CONFLICT);
+        }
     }
 
     @Transactional
     public void deleteExerciseSet(Long id) {
-        ExerciseSet existing = findOwnedForUpdate(id);
+        Long userId = currentUserId();
+        ExerciseSet existing = lockOwnedSetWithParent(id, userId);
         try {
             exerciseSetRepository.delete(existing);
             exerciseSetRepository.flush();
@@ -126,8 +138,20 @@ public class ExerciseSetService {
                 .collect(Collectors.toList());
     }
 
-    private ExerciseSet findOwnedForUpdate(Long id) {
-        return exerciseSetRepository.findOwnedForUpdate(id, currentUserId()).orElseThrow(this::setNotFound);
+    private ExerciseSet lockOwnedSetWithParent(Long id, Long userId) {
+        ExerciseSet candidate = exerciseSetRepository.findByIdAndWorkoutLog_User_Id(id, userId)
+                .orElseThrow(this::setNotFound);
+        Long workoutId = candidate.getWorkoutLog() == null ? null : candidate.getWorkoutLog().getId();
+        if (workoutId == null) {
+            throw setNotFound();
+        }
+        // Acquire locks strictly Parent (WorkoutLog) -> Child (ExerciseSet) to prevent lock-inversion deadlocks.
+        workoutLogRepository.findOwnedForUpdate(workoutId, userId).orElseThrow(this::setNotFound);
+        ExerciseSet locked = exerciseSetRepository.findOwnedForUpdate(id, userId).orElseThrow(this::setNotFound);
+        if (locked.getWorkoutLog() == null || !workoutId.equals(locked.getWorkoutLog().getId())) {
+            throw setNotFound();
+        }
+        return locked;
     }
 
     private ResourceNotFoundException setNotFound() {

@@ -20,8 +20,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -33,9 +35,12 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -75,8 +80,8 @@ class ExerciseSetServiceTest {
     @ValueSource(doubles = {0.0, 23.5})
     void updateExerciseSet_validWeight_updatesEditableFields(double weight) {
         ExerciseSetUpdateRequest update = new ExerciseSetUpdateRequest(2, weight, 8);
-        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
-        when(exerciseSetRepository.save(existingSet)).thenReturn(existingSet);
+        stubParentFirstLock(50L, originalWorkoutLog, existingSet);
+        when(exerciseSetRepository.saveAndFlush(existingSet)).thenReturn(existingSet);
 
         ExerciseSet result = exerciseSetService.updateExerciseSet(50L, update);
 
@@ -86,7 +91,24 @@ class ExerciseSetServiceTest {
         assertEquals(8, result.getReps());
         assertEquals(2, result.getSetNumber());
         assertSame(originalWorkoutLog, result.getWorkoutLog());
-        verify(exerciseSetRepository).save(existingSet);
+        verify(exerciseSetRepository).saveAndFlush(existingSet);
+    }
+
+    @Test
+    void updateExerciseSet_acquiresParentLockBeforeChildAndChecksDuplicateUnderLock() {
+        ExerciseSetUpdateRequest update = new ExerciseSetUpdateRequest(2, 23.5, 8);
+        stubParentFirstLock(50L, originalWorkoutLog, existingSet);
+        when(exerciseSetRepository.existsByWorkoutLog_IdAndSetNumberAndIdNot(10L, 2, 50L)).thenReturn(false);
+        when(exerciseSetRepository.saveAndFlush(existingSet)).thenReturn(existingSet);
+
+        exerciseSetService.updateExerciseSet(50L, update);
+
+        InOrder order = inOrder(exerciseSetRepository, workoutLogRepository);
+        order.verify(exerciseSetRepository).findByIdAndWorkoutLog_User_Id(50L, OWNER.id());
+        order.verify(workoutLogRepository).findOwnedForUpdate(10L, OWNER.id());
+        order.verify(exerciseSetRepository).findOwnedForUpdate(50L, OWNER.id());
+        order.verify(exerciseSetRepository).existsByWorkoutLog_IdAndSetNumberAndIdNot(10L, 2, 50L);
+        order.verify(exerciseSetRepository).saveAndFlush(existingSet);
     }
 
     @ParameterizedTest
@@ -94,7 +116,7 @@ class ExerciseSetServiceTest {
     void updateExerciseSet_invalidFields_rejectsWithoutChangingExistingSet(
             Double weight, Integer reps, Integer setNumber, String expectedMessage) {
         ExerciseSetUpdateRequest update = new ExerciseSetUpdateRequest(setNumber, weight, reps);
-        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
+        stubParentFirstLock(50L, originalWorkoutLog, existingSet);
 
         BadRequestException exception = assertThrows(BadRequestException.class,
                 () -> exerciseSetService.updateExerciseSet(50L, update));
@@ -104,7 +126,7 @@ class ExerciseSetServiceTest {
         assertEquals(20.0, existingSet.getWeight());
         assertEquals(10, existingSet.getReps());
         assertEquals(1, existingSet.getSetNumber());
-        verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+        verify(exerciseSetRepository, never()).saveAndFlush(any(ExerciseSet.class));
     }
 
     static Stream<Arguments> invalidUpdates() {
@@ -126,30 +148,45 @@ class ExerciseSetServiceTest {
 
     @Test
     void updateExerciseSet_nullRequest_rejectsWithoutSaving() {
-        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
+        stubParentFirstLock(50L, originalWorkoutLog, existingSet);
 
         BadRequestException exception = assertThrows(BadRequestException.class,
                 () -> exerciseSetService.updateExerciseSet(50L, null));
 
         assertEquals("Request body cannot be null", exception.getMessage());
-        verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+        verify(exerciseSetRepository, never()).saveAndFlush(any(ExerciseSet.class));
     }
 
     @Test
     void updateExerciseSet_nonexistentSet_returnsNotFoundWithoutSaving() {
-        when(exerciseSetRepository.findOwnedForUpdate(404L, OWNER.id())).thenReturn(Optional.empty());
+        when(exerciseSetRepository.findByIdAndWorkoutLog_User_Id(404L, OWNER.id())).thenReturn(Optional.empty());
 
         ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> exerciseSetService.updateExerciseSet(404L, new ExerciseSetUpdateRequest(2, 23.5, 8)));
         assertEquals("Exercise set not found", exception.getMessage());
-        verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+        verify(workoutLogRepository, never()).findOwnedForUpdate(any(), any());
+        verify(exerciseSetRepository, never()).findOwnedForUpdate(any(), any());
+        verify(exerciseSetRepository, never()).saveAndFlush(any(ExerciseSet.class));
+    }
+
+    @Test
+    void updateExerciseSet_childDeletedWhileWaitingForParentLock_returnsNotFoundWithoutSaving() {
+        when(exerciseSetRepository.findByIdAndWorkoutLog_User_Id(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
+        when(workoutLogRepository.findOwnedForUpdate(10L, OWNER.id())).thenReturn(Optional.of(originalWorkoutLog));
+        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
+                () -> exerciseSetService.updateExerciseSet(50L, new ExerciseSetUpdateRequest(2, 23.5, 8)));
+
+        assertEquals("Exercise set not found", exception.getMessage());
+        verify(exerciseSetRepository, never()).saveAndFlush(any(ExerciseSet.class));
     }
 
     @Test
     void createExerciseSet_omittedSetNumber_assignsNextSequentialSetNumber() {
         when(workoutLogRepository.findOwnedForUpdate(10L, OWNER.id())).thenReturn(Optional.of(originalWorkoutLog));
         when(exerciseSetRepository.findMaxSetNumberByWorkoutLogId(10L)).thenReturn(2);
-        when(exerciseSetRepository.save(any(ExerciseSet.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(exerciseSetRepository.saveAndFlush(any(ExerciseSet.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ExerciseSet created = exerciseSetService.createExerciseSet(
                 new ExerciseSetCreateRequest(10L, null, null, 23.5, 12));
@@ -168,23 +205,54 @@ class ExerciseSetServiceTest {
         assertThrows(ConflictException.class, () -> exerciseSetService.createExerciseSet(
                 new ExerciseSetCreateRequest(10L, null, 1, 23.5, 8)));
 
-        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
+        stubParentFirstLock(50L, originalWorkoutLog, existingSet);
         when(exerciseSetRepository.existsByWorkoutLog_IdAndSetNumberAndIdNot(10L, 2, 50L)).thenReturn(true);
         assertThrows(ConflictException.class, () -> exerciseSetService.updateExerciseSet(
                 50L, new ExerciseSetUpdateRequest(2, 23.5, 8)));
 
-        verify(exerciseSetRepository, never()).save(any(ExerciseSet.class));
+        verify(exerciseSetRepository, never()).saveAndFlush(any(ExerciseSet.class));
     }
 
     @Test
-    void deleteExerciseSet_neverTouchesParentWorkoutLog() {
-        when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
+    void createAndUpdateExerciseSet_dataIntegrityViolation_throwsSanitizedConflict() {
+        String rawSqlMessage = "Duplicate entry '10-2' for key 'exercise_sets.uq_exercise_sets_workout_set_number'";
+        when(workoutLogRepository.findOwnedForUpdate(10L, OWNER.id())).thenReturn(Optional.of(originalWorkoutLog));
+        when(exerciseSetRepository.existsByWorkoutLog_IdAndSetNumber(10L, 2)).thenReturn(false);
+        when(exerciseSetRepository.saveAndFlush(any(ExerciseSet.class)))
+                .thenThrow(new DataIntegrityViolationException(rawSqlMessage));
+
+        ConflictException createConflict = assertThrows(ConflictException.class, () -> exerciseSetService.createExerciseSet(
+                new ExerciseSetCreateRequest(10L, null, 2, 23.5, 8)));
+        assertEquals("Exercise set conflicts with an existing record", createConflict.getMessage());
+        assertFalse(createConflict.getMessage().contains("Duplicate entry"));
+        assertFalse(createConflict.getMessage().contains("uq_exercise_sets"));
+
+        stubParentFirstLock(50L, originalWorkoutLog, existingSet);
+        when(exerciseSetRepository.existsByWorkoutLog_IdAndSetNumberAndIdNot(10L, 2, 50L)).thenReturn(false);
+        doThrow(new DataIntegrityViolationException(rawSqlMessage))
+                .when(exerciseSetRepository).saveAndFlush(existingSet);
+
+        ConflictException updateConflict = assertThrows(ConflictException.class, () -> exerciseSetService.updateExerciseSet(
+                50L, new ExerciseSetUpdateRequest(2, 23.5, 8)));
+        assertEquals("Exercise set conflicts with an existing record", updateConflict.getMessage());
+        assertFalse(updateConflict.getMessage().contains("Duplicate entry"));
+        assertFalse(updateConflict.getMessage().contains("uq_exercise_sets"));
+    }
+
+    @Test
+    void deleteExerciseSet_acquiresParentLockBeforeChildAndNeverModifiesParentWorkoutLog() {
+        stubParentFirstLock(50L, originalWorkoutLog, existingSet);
 
         exerciseSetService.deleteExerciseSet(50L);
 
-        verify(exerciseSetRepository).delete(existingSet);
-        verify(exerciseSetRepository).flush();
-        verifyNoInteractions(workoutLogRepository);
+        InOrder order = inOrder(exerciseSetRepository, workoutLogRepository);
+        order.verify(exerciseSetRepository).findByIdAndWorkoutLog_User_Id(50L, OWNER.id());
+        order.verify(workoutLogRepository).findOwnedForUpdate(10L, OWNER.id());
+        order.verify(exerciseSetRepository).findOwnedForUpdate(50L, OWNER.id());
+        order.verify(exerciseSetRepository).delete(existingSet);
+        order.verify(exerciseSetRepository).flush();
+        verify(workoutLogRepository, never()).save(any());
+        verify(workoutLogRepository, never()).delete(any());
     }
 
     @ParameterizedTest
@@ -211,6 +279,12 @@ class ExerciseSetServiceTest {
                 Arguments.of(authenticated("unexpected")),
                 Arguments.of(authenticated(new SessionUser(null, "invalid", "invalid@example.test"))),
                 Arguments.of(authenticated(new SessionUser(0L, "invalid", "invalid@example.test"))));
+    }
+
+    private void stubParentFirstLock(Long setId, WorkoutLog workout, ExerciseSet set) {
+        when(exerciseSetRepository.findByIdAndWorkoutLog_User_Id(setId, OWNER.id())).thenReturn(Optional.of(set));
+        when(workoutLogRepository.findOwnedForUpdate(workout.getId(), OWNER.id())).thenReturn(Optional.of(workout));
+        when(exerciseSetRepository.findOwnedForUpdate(setId, OWNER.id())).thenReturn(Optional.of(set));
     }
 
     private static Authentication authenticated(Object principal) {

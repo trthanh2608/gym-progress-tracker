@@ -1,6 +1,9 @@
 package com.gymtracker.integration;
 
+import com.gymtracker.dto.ExerciseSetCreateRequest;
+import com.gymtracker.dto.ExerciseSetUpdateRequest;
 import com.gymtracker.dto.WorkoutLogRequest;
+import com.gymtracker.exception.ConflictException;
 import com.gymtracker.model.BodyWeightLog;
 import com.gymtracker.model.Exercise;
 import com.gymtracker.model.ExerciseSet;
@@ -14,6 +17,7 @@ import com.gymtracker.repository.NutritionLogRepository;
 import com.gymtracker.repository.UserRepository;
 import com.gymtracker.repository.WorkoutLogRepository;
 import com.gymtracker.security.SessionUser;
+import com.gymtracker.service.ExerciseSetService;
 import com.gymtracker.service.WorkoutLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,9 +42,18 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static com.gymtracker.security.TestSessionUsers.sessionUser;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -73,6 +86,7 @@ class TrackerPersistenceIT {
     @Autowired private NutritionLogRepository nutrition;
     @Autowired private BodyWeightLogRepository weights;
     @Autowired private WorkoutLogService workoutService;
+    @Autowired private ExerciseSetService exerciseSetService;
 
     private MockMvc mvc;
     private JdbcTemplate jdbc;
@@ -423,6 +437,126 @@ class TrackerPersistenceIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(aliceNonemptySet.getWorkoutLog().getId()));
+    }
+
+    @Test
+    void updatesSetNumberAndRejectsDuplicateSetNumberInDatabase() throws Exception {
+        WorkoutLog workout = workouts.save(new WorkoutLog(alice, exercise, LATER));
+        ExerciseSet set1 = sets.save(new ExerciseSet(workout, 1, 50.0, 8));
+        ExerciseSet set2 = sets.save(new ExerciseSet(workout, 2, 55.0, 8));
+
+        mvc.perform(put("/api/exercise-sets/{id}", set1.getId())
+                        .with(sessionUser(principal(alice))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"setNumber\":3,\"weight\":52.5,\"reps\":10}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.setNumber").value(3))
+                .andExpect(jsonPath("$.weight").value(52.5))
+                .andExpect(jsonPath("$.reps").value(10));
+
+        assertThat(sets.findById(set1.getId())).get().satisfies(saved -> {
+            assertThat(saved.getSetNumber()).isEqualTo(3);
+            assertThat(saved.getWeight()).isEqualTo(52.5);
+            assertThat(saved.getReps()).isEqualTo(10);
+        });
+
+        mvc.perform(put("/api/exercise-sets/{id}", set2.getId())
+                        .with(sessionUser(principal(alice))).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"setNumber\":3,\"weight\":57.5,\"reps\":6}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value("Set number already exists for this workout"));
+
+        assertThat(sets.findById(set2.getId())).get().satisfies(saved -> {
+            assertThat(saved.getSetNumber()).isEqualTo(2);
+            assertThat(saved.getWeight()).isEqualTo(55.0);
+        });
+    }
+
+    @Test
+    void concurrentSiblingSetUpdatesTargetingSameSetNumberSerializeWithSingleConflict() throws Exception {
+        WorkoutLog workout = workouts.save(new WorkoutLog(alice, exercise, LATER));
+        ExerciseSet set1 = sets.save(new ExerciseSet(workout, 1, 50.0, 8));
+        ExerciseSet set2 = sets.save(new ExerciseSet(workout, 2, 55.0, 8));
+
+        List<Throwable> failures = runSetNumberRace(
+                () -> exerciseSetService.updateExerciseSet(set1.getId(), new ExerciseSetUpdateRequest(3, 52.5, 8)),
+                () -> exerciseSetService.updateExerciseSet(set2.getId(), new ExerciseSetUpdateRequest(3, 57.5, 8)));
+
+        assertThat(failures).singleElement().isInstanceOf(ConflictException.class);
+        List<Integer> persistedSetNumbers = sets.findByWorkoutLog_User_Id(alice.getId()).stream()
+                .map(ExerciseSet::getSetNumber)
+                .toList();
+        assertThat(persistedSetNumbers).hasSize(2).doesNotHaveDuplicates().contains(3);
+    }
+
+    @Test
+    void concurrentCreateAndUpdateTargetingSameSetNumberSerializeWithSingleConflict() throws Exception {
+        WorkoutLog workout = workouts.save(new WorkoutLog(alice, exercise, LATER));
+        ExerciseSet set1 = sets.save(new ExerciseSet(workout, 1, 50.0, 8));
+
+        List<Throwable> failures = runSetNumberRace(
+                () -> exerciseSetService.createExerciseSet(
+                        new ExerciseSetCreateRequest(workout.getId(), null, 3, 60.0, 6)),
+                () -> exerciseSetService.updateExerciseSet(
+                        set1.getId(), new ExerciseSetUpdateRequest(3, 52.5, 8)));
+
+        assertThat(failures).singleElement().isInstanceOf(ConflictException.class);
+        List<Integer> persistedSetNumbers = sets.findByWorkoutLog_User_Id(alice.getId()).stream()
+                .map(ExerciseSet::getSetNumber)
+                .toList();
+        assertThat(persistedSetNumbers).doesNotHaveDuplicates().contains(3);
+        assertThat(persistedSetNumbers.size()).isBetween(1, 2);
+        assertThat(Set.copyOf(persistedSetNumbers)).isIn(Set.of(3), Set.of(1, 3));
+    }
+
+    private List<Throwable> runSetNumberRace(Callable<ExerciseSet> first, Callable<ExerciseSet> second)
+            throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        SessionUser owner = principal(alice);
+        try {
+            List<Future<Throwable>> futures = new ArrayList<>();
+            for (Callable<ExerciseSet> operation : List.of(first, second)) {
+                futures.add(executor.submit(() -> {
+                    SecurityContextHolder.getContext().setAuthentication(
+                            UsernamePasswordAuthenticationToken.authenticated(
+                                    owner, null, AuthorityUtils.createAuthorityList("ROLE_USER")));
+                    try {
+                        ready.countDown();
+                        if (!start.await(5, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Timed out waiting to start concurrent test");
+                        }
+                        operation.call();
+                        return null;
+                    } catch (Throwable thrown) {
+                        return thrown;
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                }));
+            }
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            List<Throwable> failures = new ArrayList<>();
+            for (Future<Throwable> future : futures) {
+                try {
+                    Throwable outcome = future.get(10, TimeUnit.SECONDS);
+                    if (outcome != null) {
+                        failures.add(outcome);
+                    }
+                } catch (ExecutionException ex) {
+                    failures.add(ex.getCause());
+                }
+            }
+            return failures;
+        } finally {
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
     }
 
     private ExerciseSet saveSet(User owner, LocalDate date, double weight) {
