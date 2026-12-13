@@ -1,14 +1,49 @@
-# Maven
-**/target/
+# Environment variables / secrets (preserve safe templates)
+.env
+.env.*
+!.env.example
+!.env.*.example
 
-# IDE
+# Local private keys and TLS certificate artifacts
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Java / Maven build outputs
+**/target/
+*.class
+
+# Node / Frontend dependencies and build outputs
+**/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+
+# Python cache and virtual environments
+**/__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Logs and temporary files
+logs/
+*.log
+npm-debug.log*
+*.tmp
+*.swp
+*.swo
+*~
+
+# IDE and editor files
 .idea/
 *.iml
 .vscode/
 
-# Environment variables / secrets
-.env
-
-# OS
+# OS generated files
 .DS_Store
 Thumbs.db
+Desktop.ini
