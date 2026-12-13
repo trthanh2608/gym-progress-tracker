@@ -49,13 +49,7 @@ public class DemoDatabaseConfig {
         String jdbcUrl = "jdbc:mysql://127.0.0.1:" + port + "/" + schema
                 + "?sslMode=REQUIRED&connectionTimeZone=UTC&allowLoadLocalInfile=false&connectTimeout=3000";
 
-        HikariDataSource pool = new HikariDataSource();
-        pool.setJdbcUrl(jdbcUrl);
-        pool.setUsername(user);
-        pool.setPassword(password);
-        pool.setConnectionTimeout(4000);
-        pool.setMaximumPoolSize(5);
-        pool.setMinimumIdle(0);
+        HikariDataSource pool = createPool(jdbcUrl, user, password);
         try (Connection connection = pool.getConnection()) {
             verifyIdentity(connection, schema, user, uuid, port, datadir);
             verifyGrants(connection, schema, user);
@@ -68,6 +62,18 @@ public class DemoDatabaseConfig {
             pool.close();
             throw failure;
         }
+    }
+
+    static HikariDataSource createPool(String jdbcUrl, String user, String password) {
+        HikariDataSource pool = new HikariDataSource();
+        pool.setJdbcUrl(jdbcUrl);
+        pool.setUsername(user);
+        pool.setPassword(password);
+        pool.setConnectionTimeout(4000);
+        pool.setValidationTimeout(2000);
+        pool.setMaximumPoolSize(5);
+        pool.setMinimumIdle(0);
+        return pool;
     }
 
     private static void verifyProfile(Environment env) {

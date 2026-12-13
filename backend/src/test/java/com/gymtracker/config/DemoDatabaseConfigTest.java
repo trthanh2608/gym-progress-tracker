@@ -1,5 +1,6 @@
 package com.gymtracker.config;
 
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -110,6 +111,24 @@ class DemoDatabaseConfigTest {
             assertThatThrownBy(() -> customizer.customize(unsafe))
                     .hasMessage("Demo requires Hibernate validation only.");
         }
+    }
+
+    @Test
+    void demoPoolConfiguresValidationTimeoutBelowConnectionTimeoutAndPreservesPoolDefaults() {
+        HikariDataSource pool = DemoDatabaseConfig.createPool(
+                "jdbc:mysql://127.0.0.1:53306/gym_demo_0123456789abcdef?sslMode=REQUIRED&connectionTimeZone=UTC&allowLoadLocalInfile=false&connectTimeout=3000",
+                "gym_demo_app_0123456789abcdef",
+                "0123456789abcdef0123456789abcdef");
+        pool.validate();
+
+        assertThat(pool.getConnectionTimeout()).isEqualTo(4_000L);
+        assertThat(pool.getValidationTimeout()).isEqualTo(2_000L);
+        assertThat(pool.getValidationTimeout()).isLessThan(pool.getConnectionTimeout());
+        assertThat(pool.getMaximumPoolSize()).isEqualTo(5);
+        assertThat(pool.getMinimumIdle()).isEqualTo(0);
+        assertThat(pool.getIdleTimeout()).isEqualTo(600_000L);
+        assertThat(pool.getMaxLifetime()).isEqualTo(1_800_000L);
+        assertThat(pool.getKeepaliveTime()).isEqualTo(0L);
     }
 
     private ApplicationContextRunner demo() {

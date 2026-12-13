@@ -5,6 +5,7 @@ import ch.qos.logback.classic.LoggerContext;
 import com.gymtracker.security.LoginAuthenticationProvider;
 import com.gymtracker.security.SecurityAuditLogger;
 import com.gymtracker.security.TrustedProxyProperties;
+import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.pool.HikariPool;
 import org.apache.catalina.valves.RemoteIpValve;
@@ -23,6 +24,7 @@ import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.boot.autoconfigure.web.embedded.TomcatWebServerFactoryCustomizer;
 import org.springframework.boot.autoconfigure.web.servlet.WebMvcAutoConfiguration;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.logging.LoggingInitializationContext;
 import org.springframework.boot.logging.logback.LogbackLoggingSystem;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -33,7 +35,9 @@ import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactor
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -980,6 +984,54 @@ class PrivateProdConfigTest {
             loggingSystem.beforeInitialize();
             loggingSystem.initialize(new LoggingInitializationContext(new MockEnvironment()), null, null);
         }
+    }
+
+    @Test
+    void privateProdPoolConfiguresValidationTimeoutBelowConnectionTimeoutAndPreservesPoolDefaults() {
+        PrivateProdConfig.ValidatedDatabaseSettings settings = new PrivateProdConfig.ValidatedDatabaseSettings(
+                "db.internal.test",
+                3306,
+                "gym_private_synth",
+                "gym_synth_app",
+                SYNTH_DB_PASS,
+                "VERIFY_IDENTITY",
+                "jdbc:mysql://db.internal.test:3306/gym_private_synth?sslMode=VERIFY_IDENTITY&connectionTimeZone=UTC&allowLoadLocalInfile=false&allowPublicKeyRetrieval=false&connectTimeout=3000");
+
+        HikariDataSource pool = PrivateProdConfig.createPool(settings);
+        pool.validate();
+
+        assertThat(pool.getConnectionTimeout()).isEqualTo(4_000L);
+        assertThat(pool.getValidationTimeout()).isEqualTo(2_000L);
+        assertThat(pool.getValidationTimeout()).isLessThan(pool.getConnectionTimeout());
+        assertThat(pool.getMaximumPoolSize()).isEqualTo(10);
+        assertThat(pool.getMinimumIdle()).isEqualTo(0);
+        assertThat(pool.getIdleTimeout()).isEqualTo(600_000L);
+        assertThat(pool.getMaxLifetime()).isEqualTo(1_800_000L);
+        assertThat(pool.getKeepaliveTime()).isEqualTo(0L);
+    }
+
+    @Test
+    void defaultProfileRetainsValidHikariCpDefaultsWithoutValidationTimeoutMismatch() throws Exception {
+        java.util.List<PropertySource<?>> baseSources = new YamlPropertySourceLoader()
+                .load("application", new ClassPathResource("application.yml"));
+        MockEnvironment defaultEnv = new MockEnvironment();
+        baseSources.forEach(ps -> defaultEnv.getPropertySources().addLast(ps));
+
+        Binder binder = Binder.get(defaultEnv);
+        HikariConfig hikari = binder.bindOrCreate("spring.datasource.hikari", HikariConfig.class);
+        hikari.setJdbcUrl("jdbc:mysql://127.0.0.1:3306/synthetic_test_schema");
+        hikari.setUsername("synthetic_user");
+        hikari.setPassword("synthetic_pass");
+        hikari.validate();
+
+        assertThat(hikari.getConnectionTimeout()).isEqualTo(30_000L);
+        assertThat(hikari.getValidationTimeout()).isEqualTo(5_000L);
+        assertThat(hikari.getValidationTimeout()).isLessThan(hikari.getConnectionTimeout());
+        assertThat(hikari.getMaximumPoolSize()).isEqualTo(10);
+        assertThat(hikari.getMinimumIdle()).isEqualTo(10);
+        assertThat(hikari.getIdleTimeout()).isEqualTo(600_000L);
+        assertThat(hikari.getMaxLifetime()).isEqualTo(1_800_000L);
+        assertThat(hikari.getKeepaliveTime()).isEqualTo(0L);
     }
 
     @TestConfiguration(proxyBeanMethods = false)

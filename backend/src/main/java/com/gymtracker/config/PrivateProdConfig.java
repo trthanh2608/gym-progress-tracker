@@ -316,17 +316,20 @@ public class PrivateProdConfig {
         return new ValidatedDatabaseSettings(host, port, schema, username, password, sslMode, jdbcUrl);
     }
 
+    static HikariDataSource createPool(ValidatedDatabaseSettings settings) {
+        HikariDataSource pool = new HikariDataSource();
+        pool.setJdbcUrl(settings.jdbcUrl());
+        pool.setUsername(settings.username());
+        pool.setPassword(settings.password());
+        pool.setConnectionTimeout(4000);
+        pool.setValidationTimeout(2000);
+        pool.setMaximumPoolSize(10);
+        pool.setMinimumIdle(0);
+        return pool;
+    }
+
     private static HikariDataSource openAndVerifyRealConnection(ValidatedDatabaseSettings settings) {
-        return openAndVerifyPool(() -> {
-            HikariDataSource pool = new HikariDataSource();
-            pool.setJdbcUrl(settings.jdbcUrl());
-            pool.setUsername(settings.username());
-            pool.setPassword(settings.password());
-            pool.setConnectionTimeout(4000);
-            pool.setMaximumPoolSize(10);
-            pool.setMinimumIdle(0);
-            return pool;
-        }, settings.schema());
+        return openAndVerifyPool(() -> createPool(settings), settings.schema());
     }
 
     static HikariDataSource openAndVerifyPool(
