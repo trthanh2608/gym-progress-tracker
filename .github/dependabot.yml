@@ -1,0 +1,68 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      react-and-types-minor-patch:
+        patterns:
+          - react
+          - react-dom
+          - "@types/react*"
+        update-types:
+          - minor
+          - patch
+      vite-tooling-minor-patch:
+        patterns:
+          - vite
+          - "@vitejs/*"
+        update-types:
+          - minor
+          - patch
+      eslint-minor-patch:
+        patterns:
+          - "eslint*"
+          - "@eslint/*"
+          - globals
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: maven
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      spring-minor-patch:
+        patterns:
+          - "org.springframework*"
+        update-types:
+          - minor
+          - patch
+      database-and-test-minor-patch:
+        patterns:
+          - "com.h2database:*"
+          - "org.flywaydb:*"
+          - "com.mysql:*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
