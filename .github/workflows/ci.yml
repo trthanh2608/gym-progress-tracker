@@ -19,17 +19,19 @@ concurrency:
 jobs:
   frontend:
     name: Frontend (Lint, Test, Build)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
       run:
         working-directory: frontend
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js 24
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -37,6 +39,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Audit frontend dependencies
+        run: npm audit --audit-level=high
 
       - name: Lint frontend
         run: npm run lint
@@ -59,21 +64,23 @@ jobs:
 
   backend:
     name: Backend (Unit & H2 Integration Tests)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Temurin JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
           cache: maven
 
       - name: Run backend unit, security, and MockMvc tests
-        run: mvn -B -f backend/pom.xml test
+        run: mvn -B -C -f backend/pom.xml test
 
       - name: Run backend isolated H2 database integration tests
-        run: mvn -B -f backend/pom.xml -Pdatabase-it verify
+        run: mvn -B -C -f backend/pom.xml -Pdatabase-it verify
