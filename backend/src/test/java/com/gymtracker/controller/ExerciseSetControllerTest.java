@@ -16,7 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpMethod;
@@ -65,16 +65,16 @@ class ExerciseSetControllerTest {
             {"status":404,"message":"Workout log not found","error":"Workout log not found"}
             """;
 
-    @MockBean
+    @MockitoBean
     private LoginAuthenticationProvider loginAuthenticationProvider;
 
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean
+    @MockitoBean
     private ExerciseSetRepository exerciseSetRepository;
 
-    @MockBean
+    @MockitoBean
     private WorkoutLogRepository workoutLogRepository;
 
     private final LocalDate date = LocalDate.of(2026, 10, 17);

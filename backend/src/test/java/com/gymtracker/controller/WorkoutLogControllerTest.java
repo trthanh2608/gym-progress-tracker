@@ -21,7 +21,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -57,11 +57,11 @@ class WorkoutLogControllerTest {
 
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
-    @MockBean private LoginAuthenticationProvider loginAuthenticationProvider;
-    @MockBean private WorkoutLogRepository workouts;
-    @MockBean private ExerciseSetRepository sets;
-    @MockBean private UserRepository users;
-    @MockBean private ExerciseRepository exercises;
+    @MockitoBean private LoginAuthenticationProvider loginAuthenticationProvider;
+    @MockitoBean private WorkoutLogRepository workouts;
+    @MockitoBean private ExerciseSetRepository sets;
+    @MockitoBean private UserRepository users;
+    @MockitoBean private ExerciseRepository exercises;
     private final Map<Long, WorkoutLog> records = new HashMap<>();
     private final Map<Long, ExerciseSet> setRecords = new HashMap<>();
     private User alice;

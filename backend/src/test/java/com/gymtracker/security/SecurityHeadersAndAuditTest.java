@@ -16,7 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
@@ -69,8 +69,8 @@ class SecurityHeadersAndAuditTest {
     @Autowired private ObjectMapper mapper;
     @Autowired private PasswordEncoder encoder;
     @Autowired private AuthRateLimiter rateLimiter;
-    @MockBean private UserRepository users;
-    @MockBean private DataSource dataSource;
+    @MockitoBean private UserRepository users;
+    @MockitoBean private DataSource dataSource;
 
     @BeforeEach
     void setUp() {

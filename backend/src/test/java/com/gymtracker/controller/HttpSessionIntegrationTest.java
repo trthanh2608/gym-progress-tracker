@@ -20,7 +20,7 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -58,8 +58,8 @@ class HttpSessionIntegrationTest {
     @Autowired private ObjectMapper mapper;
     @Autowired private PasswordEncoder encoder;
     @Autowired private AuthRateLimiter rateLimiter;
-    @MockBean private UserRepository users;
-    @MockBean private WorkoutLogService workouts;
+    @MockitoBean private UserRepository users;
+    @MockitoBean private WorkoutLogService workouts;
     private final HttpClient client = HttpClient.newHttpClient();
 
     @BeforeEach

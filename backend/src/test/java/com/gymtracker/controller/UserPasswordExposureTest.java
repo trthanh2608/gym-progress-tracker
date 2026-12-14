@@ -28,7 +28,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -66,7 +66,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import(SecurityConfig.class)
 class UserPasswordExposureTest {
 
-    @MockBean
+    @MockitoBean
     private LoginAuthenticationProvider loginAuthenticationProvider;
 
     @Autowired
@@ -75,19 +75,19 @@ class UserPasswordExposureTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @MockBean
+    @MockitoBean
     private UserService userService;
 
-    @MockBean
+    @MockitoBean
     private WorkoutLogService workoutLogService;
 
-    @MockBean
+    @MockitoBean
     private ExerciseSetService exerciseSetService;
 
-    @MockBean
+    @MockitoBean
     private NutritionLogService nutritionLogService;
 
-    @MockBean
+    @MockitoBean
     private BodyWeightLogService bodyWeightLogService;
 
     private WorkoutLog workoutLog;

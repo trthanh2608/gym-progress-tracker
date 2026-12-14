@@ -19,7 +19,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -56,9 +56,9 @@ class NutritionLogControllerTest {
 
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
-    @MockBean private LoginAuthenticationProvider loginAuthenticationProvider;
-    @MockBean private NutritionLogRepository logs;
-    @MockBean private UserRepository users;
+    @MockitoBean private LoginAuthenticationProvider loginAuthenticationProvider;
+    @MockitoBean private NutritionLogRepository logs;
+    @MockitoBean private UserRepository users;
     private final Map<Long, NutritionLog> records = new HashMap<>();
     private User alice;
     private User bob;

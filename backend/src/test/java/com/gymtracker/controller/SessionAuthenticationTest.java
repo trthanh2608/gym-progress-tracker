@@ -19,7 +19,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
@@ -51,7 +51,7 @@ class SessionAuthenticationTest {
     @Autowired private ObjectMapper mapper;
     @Autowired private PasswordEncoder encoder;
     @Autowired private AuthRateLimiter rateLimiter;
-    @MockBean private UserRepository users;
+    @MockitoBean private UserRepository users;
     private User user;
 
     @BeforeEach

@@ -16,7 +16,7 @@ import org.springframework.boot.autoconfigure.web.servlet.error.BasicErrorContro
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.web.servlet.error.DefaultErrorAttributes;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.PropertySource;
@@ -55,9 +55,9 @@ class GlobalExceptionHandlerTest {
     private static final SessionUser USER = new SessionUser(41L, "alice", "alice@example.com");
 
     @Autowired private MockMvc mvc;
-    @MockBean private WorkoutLogService workoutLogService;
-    @MockBean private RegistrationService registrationService;
-    @MockBean private LoginAuthenticationProvider loginAuthenticationProvider;
+    @MockitoBean private WorkoutLogService workoutLogService;
+    @MockitoBean private RegistrationService registrationService;
+    @MockitoBean private LoginAuthenticationProvider loginAuthenticationProvider;
 
     @Test
     void illegalArgumentExceptionReturnsSanitized400WithoutInternalMessage() throws Exception {

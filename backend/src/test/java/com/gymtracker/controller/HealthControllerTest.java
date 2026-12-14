@@ -9,7 +9,7 @@ import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.web.server.Shutdown;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
@@ -42,8 +42,8 @@ class HealthControllerTest {
     @Autowired private MockMvc mvc;
     @Autowired private ApplicationContext applicationContext;
     @Autowired private HealthController healthController;
-    @MockBean private LoginAuthenticationProvider loginAuthenticationProvider;
-    @MockBean private DataSource dataSource;
+    @MockitoBean private LoginAuthenticationProvider loginAuthenticationProvider;
+    @MockitoBean private DataSource dataSource;
 
     @Test
     void livenessReturnsMinimalUpWithoutTouchingDatabase() throws Exception {

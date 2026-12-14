@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -40,13 +40,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class EndpointAuthorizationTest {
 
     @Autowired private MockMvc mvc;
-    @MockBean private LoginAuthenticationProvider loginAuthenticationProvider;
-    @MockBean private WorkoutLogService workouts;
-    @MockBean private ExerciseSetService sets;
-    @MockBean private NutritionLogService nutrition;
-    @MockBean private BodyWeightLogService weights;
-    @MockBean private ExerciseService exercises;
-    @MockBean private UserService users;
+    @MockitoBean private LoginAuthenticationProvider loginAuthenticationProvider;
+    @MockitoBean private WorkoutLogService workouts;
+    @MockitoBean private ExerciseSetService sets;
+    @MockitoBean private NutritionLogService nutrition;
+    @MockitoBean private BodyWeightLogService weights;
+    @MockitoBean private ExerciseService exercises;
+    @MockitoBean private UserService users;
 
     @ParameterizedTest
     @ValueSource(strings = {

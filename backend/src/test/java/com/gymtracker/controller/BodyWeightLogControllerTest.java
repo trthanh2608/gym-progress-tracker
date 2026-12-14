@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -50,9 +50,9 @@ class BodyWeightLogControllerTest {
             + "\"error\":\"Body weight log not found\"}";
 
     @Autowired private MockMvc mvc;
-    @MockBean private LoginAuthenticationProvider loginAuthenticationProvider;
-    @MockBean private BodyWeightLogRepository logs;
-    @MockBean private UserRepository users;
+    @MockitoBean private LoginAuthenticationProvider loginAuthenticationProvider;
+    @MockitoBean private BodyWeightLogRepository logs;
+    @MockitoBean private UserRepository users;
     private final Map<Long, BodyWeightLog> records = new HashMap<>();
     private User alice;
     private User bob;

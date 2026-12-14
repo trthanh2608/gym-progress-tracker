@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
@@ -63,7 +63,7 @@ class TrustedProxySecurityTest {
     @Autowired private ObjectMapper mapper;
     @Autowired private PasswordEncoder encoder;
     @Autowired private AuthRateLimiter rateLimiter;
-    @MockBean private UserRepository users;
+    @MockitoBean private UserRepository users;
 
     @BeforeEach
     void setUp() {
