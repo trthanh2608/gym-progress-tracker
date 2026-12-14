@@ -1007,7 +1007,7 @@ class PrivateProdConfigTest {
         assertThat(pool.getMinimumIdle()).isEqualTo(0);
         assertThat(pool.getIdleTimeout()).isEqualTo(600_000L);
         assertThat(pool.getMaxLifetime()).isEqualTo(1_800_000L);
-        assertThat(pool.getKeepaliveTime()).isEqualTo(0L);
+        assertThat(pool.getKeepaliveTime()).isEqualTo(120_000L);
     }
 
     @Test
@@ -1031,7 +1031,7 @@ class PrivateProdConfigTest {
         assertThat(hikari.getMinimumIdle()).isEqualTo(10);
         assertThat(hikari.getIdleTimeout()).isEqualTo(600_000L);
         assertThat(hikari.getMaxLifetime()).isEqualTo(1_800_000L);
-        assertThat(hikari.getKeepaliveTime()).isEqualTo(0L);
+        assertThat(hikari.getKeepaliveTime()).isEqualTo(120_000L);
     }
 
     @TestConfiguration(proxyBeanMethods = false)
