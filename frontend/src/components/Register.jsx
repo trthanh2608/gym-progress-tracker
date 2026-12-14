@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { register } from '../services/api'
 import { validateRegistration } from '../utils/authValidation'
 import AuthField from './AuthField'
@@ -10,7 +10,17 @@ function Register({ onRegistered, onShowLogin }) {
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const inFlight = useRef(false)
+  const activeRequest = useRef(null)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      activeRequest.current?.abort()
+      activeRequest.current = null
+    }
+  }, [])
 
   function handleChange(event) {
     const { name, value } = event.target
@@ -22,7 +32,7 @@ function Register({ onRegistered, onShowLogin }) {
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (inFlight.current) return
+    if (activeRequest.current || submitting) return
     const validation = validateRegistration(values)
     setErrors(validation)
     setError('')
@@ -31,20 +41,28 @@ function Register({ onRegistered, onShowLogin }) {
       return
     }
 
-    inFlight.current = true
+    const controller = new AbortController()
+    activeRequest.current = controller
     setSubmitting(true)
     try {
-      await register(values)
+      await register(values, { signal: controller.signal })
+      if (controller.signal.aborted || !mounted.current) return
       setValues(emptyValues)
       onRegistered()
     } catch (err) {
-      setError(err instanceof TypeError
-        ? 'Cannot reach the server. Check your connection and try again.'
-        : err.message || 'Unable to create your account. Please try again.')
-      setValues((previous) => ({ ...previous, password: '', confirmPassword: '' }))
+      if (err?.name !== 'AbortError' && !controller.signal.aborted && mounted.current) {
+        setError(err instanceof TypeError
+          ? 'Cannot reach the server. Check your connection and try again.'
+          : err?.message || 'Unable to create your account. Please try again.')
+        setValues((previous) => ({ ...previous, password: '', confirmPassword: '' }))
+      }
     } finally {
-      inFlight.current = false
-      setSubmitting(false)
+      if (activeRequest.current === controller) {
+        activeRequest.current = null
+      }
+      if (mounted.current) {
+        setSubmitting(false)
+      }
     }
   }
 

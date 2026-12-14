@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createWorkoutLog } from '../services/api'
 import { MAX_REPS, validateWorkoutCreateDraft } from '../utils/workoutValidation'
 import './WorkoutForm.css'
@@ -21,7 +21,17 @@ function WorkoutForm({
   const [submitting, setSubmitting] = useState(false)
   const [successMessage, setSuccessMessage] = useState(null)
   const [submitError, setSubmitError] = useState(null)
-  const inFlight = useRef(false)
+  const activeRequest = useRef(null)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      activeRequest.current?.abort()
+      activeRequest.current = null
+    }
+  }, [])
 
   function clearFieldError(name) {
     setFieldErrors((previous) => (previous[name] ? { ...previous, [name]: undefined } : previous))
@@ -33,7 +43,7 @@ function WorkoutForm({
   const handleSubmit = async (e) => {
     e.preventDefault()
 
-    if (inFlight.current || submitting) {
+    if (activeRequest.current || submitting) {
       return
     }
 
@@ -48,28 +58,38 @@ function WorkoutForm({
       return
     }
 
-    inFlight.current = true
+    const controller = new AbortController()
+    activeRequest.current = controller
     setSubmitting(true)
+    let saved = false
+
     try {
-      await createWorkoutLog(validation.payload)
+      await createWorkoutLog(validation.payload, { signal: controller.signal })
+      if (controller.signal.aborted || !mounted.current) return
+      saved = true
       setSuccessMessage('Workout logged successfully!')
       setExercise('')
       setWorkoutDate('')
       setWeight('')
       setReps('')
       setFieldErrors({})
-      if (typeof onWorkoutAdded === 'function') {
-        onWorkoutAdded(validation.payload.exerciseId)
-      }
     } catch (err) {
-      if (err.name !== 'AbortError') {
+      if (err?.name !== 'AbortError' && !controller.signal.aborted && mounted.current) {
         setSubmitError(err instanceof TypeError
           ? 'Cannot reach the server. Check your connection and try again.'
-          : err.message || 'Failed to submit workout.')
+          : err?.message || 'Failed to submit workout.')
       }
     } finally {
-      inFlight.current = false
-      setSubmitting(false)
+      if (activeRequest.current === controller) {
+        activeRequest.current = null
+      }
+      if (mounted.current) {
+        setSubmitting(false)
+      }
+    }
+
+    if (saved && mounted.current && !controller.signal.aborted && typeof onWorkoutAdded === 'function') {
+      onWorkoutAdded(validation.payload.exerciseId)
     }
   }
 

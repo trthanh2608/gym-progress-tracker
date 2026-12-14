@@ -1,4 +1,14 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, extname, join, resolve } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { build } from 'vite'
+import config from '../vite.config.js'
 import { chrome, runBrowserScenario } from './support/browser.mjs'
 
 async function sessionScenario(mode) {
@@ -26,7 +36,7 @@ async function sessionScenario(mode) {
     throw new Error('Timed out waiting for ' + description)
   }
 
-  let account = mode === 'guest' || mode === 'rate-limit' ? null : accounts.alice
+  let account = mode === 'guest' || mode === 'rate-limit' || mode === 'auth-timeout' ? null : accounts.alice
   let finishInitialCheck
   let meRequests = 0
   let trackerRequests = 0
@@ -34,6 +44,7 @@ async function sessionScenario(mode) {
   let loginRequests = 0
   let registerRequests = 0
   let fault
+  const authSignals = []
   const held = []
   const hold = (kind, data, signal) => new Promise(complete => {
     held.push({
@@ -57,6 +68,14 @@ async function sessionScenario(mode) {
     if (method !== 'GET') check(options.headers.get('X-CSRF-TOKEN') === 'fixture-token', 'Missing CSRF token')
     if (path === '/api/auth/login') {
       loginRequests++
+      authSignals.push({ path, signal: options.signal })
+      if (fault === 'login-timeout') {
+        const err = new Error(
+          'Sign-in timed out before the server responded. Refresh and check your session before trying again.',
+        )
+        err.name = 'TimeoutError'
+        throw err
+      }
       if (mode === 'rate-limit') {
         return new Response(JSON.stringify({ status: 429, message: 'Too many requests. Please try again later.' }), {
           status: 429,
@@ -70,6 +89,14 @@ async function sessionScenario(mode) {
     }
     if (path === '/api/auth/register') {
       registerRequests++
+      authSignals.push({ path, signal: options.signal })
+      if (fault === 'register-timeout') {
+        const err = new Error(
+          'Account creation timed out before the server responded. Your account may still have been created — try signing in or checking before submitting again.',
+        )
+        err.name = 'TimeoutError'
+        throw err
+      }
       if (mode === 'rate-limit') {
         return new Response(JSON.stringify({ status: 429, message: 'Too many requests. Please try again later.' }), {
           status: 429,
@@ -235,6 +262,41 @@ async function sessionScenario(mode) {
     return
   }
 
+  if (mode === 'auth-timeout') {
+    await waitFor(loginScreen, 'sign-in after initial 401')
+    fault = 'login-timeout'
+    signIn('alice', 'Browser-test-password')
+    await waitFor(
+      () => text('.auth-card [role="alert"]').includes('Sign-in timed out before the server responded'),
+      'login TimeoutError alert',
+    )
+    check(find('#login-password').value === '', 'Login password was not cleared after TimeoutError')
+    check(find('.auth-primary').disabled === false, 'Login button stayed disabled after TimeoutError')
+    check(loginRequests === 1, 'Login TimeoutError triggered automatic retries')
+    check(authSignals.at(-1)?.path === '/api/auth/login' && authSignals.at(-1)?.signal instanceof AbortSignal,
+      'Login did not forward an AbortSignal')
+
+    find('.auth-switch button').click()
+    await waitFor(() => find('#register-title'), 'registration form')
+    fault = 'register-timeout'
+    change('#register-username', 'new-account')
+    change('#register-email', 'student@example.test')
+    change('#register-password', 'Synthetic-password')
+    change('#register-confirm-password', 'Synthetic-password')
+    find('.auth-card form').requestSubmit()
+    await waitFor(
+      () => text('.auth-card [role="alert"]').includes('Account creation timed out before the server responded'),
+      'register TimeoutError alert',
+    )
+    check(find('#register-password').value === '' && find('#register-confirm-password').value === '',
+      'Registration passwords were not cleared after TimeoutError')
+    check(find('.auth-primary').disabled === false, 'Register button stayed disabled after TimeoutError')
+    check(registerRequests === 1, 'Register TimeoutError triggered automatic retries')
+    check(authSignals.at(-1)?.path === '/api/auth/register' && authSignals.at(-1)?.signal instanceof AbortSignal,
+      'Register did not forward an AbortSignal')
+    return
+  }
+
   if (mode === 'network') {
     await waitFor(() => text('.auth-card').includes('Connection unavailable'), 'session-check connection error')
     check(!loginScreen() && trackerRequests === 0, 'Network failure was treated as a confirmed signed-out session')
@@ -254,7 +316,8 @@ async function sessionScenario(mode) {
 
     fault = 'network-progress'
     openChart(1)
-    await waitFor(() => text('.exercise-progress [role="alert"]').includes('Offline fetching progress'), 'chart network error')
+    await waitFor(() => text('.exercise-progress [role="alert"]').includes('Cannot reach the server') &&
+      find('.exercise-progress .retry-button'), 'chart network error with retry')
     check(isSignedIn('alice') && find('.exercises-section'), 'Temporary network failure dismissed the tracker')
     fault = null
     await showChart(accounts.alice)
@@ -300,10 +363,12 @@ async function sessionScenario(mode) {
   await nav('workouts', '#exercise option[value="1"]')
   fault = 'hold-old'
   submitWorkout()
+  await waitFor(() => ['history', 'workouts'].every(kind => held.some(request => request.kind === kind)),
+    'old account workout refresh requests held in flight')
   await nav('progress', '.exercise-item')
   openChart(1)
-  await waitFor(() => ['history', 'workouts', 'progress'].every(kind => held.some(request => request.kind === kind)),
-    'old account requests held in flight')
+  await waitFor(() => held.some(request => request.kind === 'progress'),
+    'old account progress request held in flight')
   find('.logout-button').click()
   await waitFor(loginScreen, 'sign-in after successful logout')
   check(document.body.textContent.includes('You have been logged out.'), 'Successful logout notice is missing')
@@ -336,6 +401,7 @@ async function sessionScenario(mode) {
 for (const [mode, description] of [
   ['guest', 'initial 401 shows sign-in and preserves login and registration errors'],
   ['rate-limit', 'HTTP 429 on login and registration displays understandable retry alerts without retrying'],
+  ['auth-timeout', 'Login and Register forward AbortSignal and preserve TimeoutError recovery without auto-retry'],
   ['network', 'session-check network failure offers a retry and restores a valid account'],
   ['expiry', 'valid session restores and only private 401 responses clear the tracker'],
   ['logout-race', 'expiry during logout clears the tracker before allowing another sign-in'],
@@ -343,3 +409,263 @@ for (const [mode, description] of [
 ]) {
   test('browser ' + description, { skip: !chrome }, () => runBrowserScenario(sessionScenario, mode))
 }
+
+const runBrowser = promisify(execFile)
+
+async function runStrictModeAuthUnmountScenario() {
+  const frontendRoot = fileURLToPath(new URL('../', import.meta.url))
+  const entryId = 'virtual:strict-auth-unmount-entry.js'
+  const resolvedEntryId = '\0' + entryId
+  const entrySource = `
+    import { StrictMode, createElement } from 'react'
+    import { createRoot } from 'react-dom/client'
+    import Login from ${JSON.stringify(join(frontendRoot, 'src/components/Login.jsx').replace(/\\/g, '/'))}
+    import Register from ${JSON.stringify(join(frontendRoot, 'src/components/Register.jsx').replace(/\\/g, '/'))}
+
+    window.__STRICT_AUTH_HARNESS__ = { StrictMode, createElement, createRoot, Login, Register }
+  `
+
+  const baseConfig = config({ command: 'build' })
+  const output = await build({
+    ...baseConfig,
+    mode: 'development',
+    configFile: false,
+    logLevel: 'silent',
+    root: frontendRoot,
+    plugins: [
+      {
+        name: 'strict-auth-unmount-entry',
+        resolveId(id) {
+          if (id === entryId) return resolvedEntryId
+        },
+        load(id) {
+          if (id === resolvedEntryId) return entrySource
+        },
+      },
+      ...(baseConfig.plugins ?? []),
+    ],
+    build: {
+      write: false,
+      emptyOutDir: false,
+      copyPublicDir: false,
+      minify: false,
+      rollupOptions: { input: entryId },
+    },
+  })
+
+  const bundleAsset = output.output.find((item) => item.type === 'chunk' && item.isEntry)
+  assert.ok(bundleAsset, 'Expected bundled StrictMode auth entry chunk')
+
+  async function browserStrictRunner() {
+    const check = (condition, message) => { if (!condition) throw new Error(message) }
+    const waitFor = async (predicate, description) => {
+      for (let attempt = 0; attempt < 150; attempt++) {
+        if (predicate()) return
+        await new Promise((resolve) => setTimeout(resolve, 15))
+      }
+      throw new Error('Timed out waiting for ' + description)
+    }
+    const setField = (selector, value) => {
+      const input = document.querySelector(selector)
+      check(input, 'Missing ' + selector)
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+
+    const runtimeErrors = []
+    const origError = console.error
+    console.error = (...args) => {
+      runtimeErrors.push(args.map(String).join(' '))
+      origError.apply(console, args)
+    }
+    window.addEventListener('error', (event) => runtimeErrors.push(event.message || 'window-error'))
+    window.addEventListener('unhandledrejection', (event) => runtimeErrors.push(String(event.reason)))
+
+    const json = (data, status = 200) => new Response(JSON.stringify(data), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    })
+
+    const { StrictMode, createElement, createRoot, Login, Register } = window.__STRICT_AUTH_HARNESS__
+    const host = document.createElement('div')
+    document.body.append(host)
+
+    let pendingLogin = null
+    let pendingMe = null
+    let pendingRegister = null
+    let meCalls = 0
+
+    window.fetch = async (url, options = {}) => {
+      const path = new URL(url, window.location.href).pathname
+      if (path === '/api/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'tok' })
+      if (path === '/api/auth/login') {
+        return new Promise((resolve) => {
+          pendingLogin = {
+            signal: options.signal,
+            resolve: () => resolve(json({ id: 1, username: 'alice' })),
+          }
+        })
+      }
+      if (path === '/api/auth/me') {
+        meCalls++
+        return new Promise((resolve) => {
+          pendingMe = {
+            signal: options.signal,
+            resolve: () => resolve(json({ id: 1, username: 'alice' })),
+          }
+        })
+      }
+      if (path === '/api/auth/register') {
+        return new Promise((resolve) => {
+          pendingRegister = {
+            signal: options.signal,
+            resolve: () => resolve(json({ id: 2, username: 'bob' }, 201)),
+          }
+        })
+      }
+      throw new Error('Unexpected fetch: ' + path)
+    }
+
+    // 1. StrictMode Login: unmount while POST /api/auth/login is pending.
+    let authenticatedCalls = 0
+    let root = createRoot(host)
+    root.render(
+      createElement(
+        StrictMode,
+        null,
+        createElement(Login, {
+          onAuthenticated: () => { authenticatedCalls++ },
+          onShowRegister: () => {},
+        }),
+      ),
+    )
+    await waitFor(() => document.querySelector('#login-username'), 'StrictMode Login mount')
+    setField('#login-username', 'alice')
+    setField('#login-password', 'Browser-test-password')
+    document.querySelector('.auth-card form').requestSubmit()
+    await waitFor(() => pendingLogin, 'pending POST /api/auth/login')
+    check(pendingLogin.signal instanceof AbortSignal, 'Login missing AbortSignal')
+    root.unmount()
+    check(pendingLogin.signal.aborted, 'Login unmount did not abort in-flight POST /api/auth/login')
+    pendingLogin.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    check(meCalls === 0, 'Aborted Login still called getCurrentUser')
+    check(authenticatedCalls === 0, 'Aborted Login still invoked onAuthenticated')
+
+    // 2. StrictMode Login: unmount while follow-up GET /api/auth/me is pending.
+    pendingLogin = null
+    pendingMe = null
+    meCalls = 0
+    authenticatedCalls = 0
+    root = createRoot(host)
+    root.render(
+      createElement(
+        StrictMode,
+        null,
+        createElement(Login, {
+          onAuthenticated: () => { authenticatedCalls++ },
+          onShowRegister: () => {},
+        }),
+      ),
+    )
+    await waitFor(() => document.querySelector('#login-username'), 'second StrictMode Login mount')
+    setField('#login-username', 'alice')
+    setField('#login-password', 'Browser-test-password')
+    document.querySelector('.auth-card form').requestSubmit()
+    await waitFor(() => pendingLogin, 'pending POST /api/auth/login (step 2)')
+    pendingLogin.resolve()
+    await waitFor(() => pendingMe, 'pending GET /api/auth/me')
+    check(pendingMe.signal instanceof AbortSignal, 'getCurrentUser after Login missing AbortSignal')
+    root.unmount()
+    check(pendingMe.signal.aborted, 'Login unmount did not abort follow-up GET /api/auth/me')
+    pendingMe.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    check(authenticatedCalls === 0, 'Aborted follow-up getCurrentUser still invoked onAuthenticated')
+
+    // 3. StrictMode Register: unmount while POST /api/auth/register is pending.
+    let registeredCalls = 0
+    root = createRoot(host)
+    root.render(
+      createElement(
+        StrictMode,
+        null,
+        createElement(Register, {
+          onRegistered: () => { registeredCalls++ },
+          onShowLogin: () => {},
+        }),
+      ),
+    )
+    await waitFor(() => document.querySelector('#register-username'), 'StrictMode Register mount')
+    setField('#register-username', 'new-user')
+    setField('#register-email', 'new-user@example.test')
+    setField('#register-password', 'Synthetic-password')
+    setField('#register-confirm-password', 'Synthetic-password')
+    document.querySelector('.auth-card form').requestSubmit()
+    await waitFor(() => pendingRegister, 'pending POST /api/auth/register')
+    check(pendingRegister.signal instanceof AbortSignal, 'Register missing AbortSignal')
+    root.unmount()
+    check(pendingRegister.signal.aborted, 'Register unmount did not abort in-flight POST /api/auth/register')
+    pendingRegister.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    check(registeredCalls === 0, 'Aborted Register still invoked onRegistered')
+
+    check(runtimeErrors.length === 0, `Unexpected runtime/console errors: ${runtimeErrors.join('; ')}`)
+  }
+
+  const assets = new Map(output.output.map((item) => [item.fileName, item.code ?? item.source]))
+  const runnerScript = `
+    window.__RUN_STRICT_AUTH__ = async () => {
+      try {
+        await (${browserStrictRunner.toString()})();
+        document.documentElement.dataset.browserTest = 'pass';
+      } catch (error) {
+        document.documentElement.dataset.browserTest = 'fail';
+        const pre = document.createElement('pre');
+        pre.id = 'browser-test-error';
+        pre.textContent = error?.stack || String(error);
+        document.body.append(pre);
+      }
+    };
+  `
+  const html = `<!doctype html><html><head><meta charset="utf-8"><script type="module" src="/${bundleAsset.fileName}"></script><script>${runnerScript}</script></head><body><script type="module">window.__RUN_STRICT_AUTH__();</script></body></html>`
+  const mimeTypes = { '.js': 'text/javascript', '.css': 'text/css' }
+  const server = createServer((request, response) => {
+    const filename = request.url === '/' ? null : request.url.slice(1)
+    if (!filename) {
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end(html)
+      return
+    }
+    const resource = assets.get(filename)
+    if (!resource) return response.writeHead(404).end()
+    response.writeHead(200, { 'Content-Type': mimeTypes[extname(filename)] ?? 'application/octet-stream' }).end(resource)
+  })
+
+  const temp = resolve(tmpdir())
+  const profile = await mkdtemp(join(temp, 'gym-progress-strict-auth-'))
+  assert.equal(dirname(resolve(profile)), temp)
+  try {
+    await new Promise((resolveServer, rejectServer) => {
+      server.once('error', rejectServer)
+      server.listen(0, '127.0.0.1', resolveServer)
+    })
+    const args = [
+      '--headless', '--disable-background-networking', '--no-first-run', '--disable-gpu',
+      '--user-data-dir=' + profile, '--window-size=1100,1000',
+      '--virtual-time-budget=15000', '--dump-dom',
+      'http://127.0.0.1:' + server.address().port + '/',
+    ]
+    if (process.env.GYM_PROGRESS_CHROME_NO_SANDBOX === '1' ||
+        (process.platform === 'linux' && process.getuid?.() === 0)) args.unshift('--no-sandbox')
+    const { stdout, stderr } = await runBrowser(chrome, args, { timeout: 40_000, maxBuffer: 2_000_000 })
+    const failure = stdout.match(/<pre id="browser-test-error">([\s\S]*?)<\/pre>/)?.[1]
+    assert.ok(stdout.includes('data-browser-test="pass"'), failure ?? stderr)
+  } finally {
+    server.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 4 })
+  }
+}
+
+test('browser StrictMode Login and Register abort on unmount without stale callbacks', { skip: !chrome }, async () => {
+  await runStrictModeAuthUnmountScenario()
+})

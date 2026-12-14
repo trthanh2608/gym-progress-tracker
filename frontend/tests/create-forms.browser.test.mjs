@@ -11,11 +11,14 @@ async function createFormsScenario(mode) {
   }
 
   const today = localToday()
+  const exercises = [{ id: 1, name: 'Bench Press', muscleGroup: 'Chest' }]
   const bodyWeights = []
   const nutritionLogs = []
+  const workouts = []
   const posts = []
   let nextWeightId = 10
   let nextNutritionId = 20
+  let nextWorkoutId = 30
   let fault = null
   let holdPost = false
   let pendingPost = null
@@ -47,7 +50,8 @@ async function createFormsScenario(mode) {
   const change = (selector, value) => {
     const input = find(selector)
     check(input, 'Missing input ' + selector)
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value)
+    const prototype = input instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
     input.dispatchEvent(new Event('change', { bubbles: true }))
   }
@@ -62,17 +66,27 @@ async function createFormsScenario(mode) {
     if (path === '/api/auth/me') return expired ? json({}, 401) : json({ id: 7, username: 'alice' })
     if (path === '/api/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'tok' })
     if (expired) return json({}, 401)
-    if (path === '/api/exercises') return json([])
-    if (path === '/api/workout-logs' || path === '/api/workout-logs/history') return json([])
+    if (path === '/api/exercises') return json(mode === 'workout' ? exercises : [])
+    if (path === '/api/workout-logs' && method === 'GET') return json(workouts)
+    if (path === '/api/workout-logs/history') return json([])
     if (path === '/api/body-weight-logs' && method === 'GET') return json(bodyWeights)
     if (path === '/api/nutrition-logs' && method === 'GET') return json(nutritionLogs)
 
-    if ((path === '/api/body-weight-logs' || path === '/api/nutrition-logs') && method === 'POST') {
+    if ((path === '/api/body-weight-logs' || path === '/api/nutrition-logs' || path === '/api/workout-logs') &&
+        method === 'POST') {
       const payload = JSON.parse(options.body)
-      posts.push({ path, payload })
+      posts.push({ path, payload, signal: options.signal })
       if (fault === 'offline') {
         fault = null
         throw new TypeError('Offline')
+      }
+      if (fault === 'timeout') {
+        fault = null
+        const err = new Error(
+          'The request timed out before the server responded. Your change may still have been saved — refresh to check before trying again.',
+        )
+        err.name = 'TimeoutError'
+        throw err
       }
       if (fault === 429) {
         fault = null
@@ -90,6 +104,11 @@ async function createFormsScenario(mode) {
         if (path === '/api/body-weight-logs') {
           const created = { id: nextWeightId++, ...payload }
           bodyWeights.push(created)
+          return json(created, 201)
+        }
+        if (path === '/api/workout-logs') {
+          const created = { id: nextWorkoutId++, exercise: exercises[0], workoutDate: payload.workoutDate }
+          workouts.push(created)
           return json(created, 201)
         }
         const created = { id: nextNutritionId++, ...payload }
@@ -226,7 +245,7 @@ async function createFormsScenario(mode) {
     check(all('.dashboard-card')[1].querySelector('.dashboard-value').textContent === '72.35 kg',
       'Dashboard KPI missed new body weight')
 
-    // Unmount while POST is pending: navigating away keeps the save alive and refreshes shared collection on resolve.
+    // Unmount while POST is pending: navigating away aborts the active request and avoids stale updates.
     await nav('body-weight', '.body-weight-form')
     change('#body-weight', '71.9')
     pendingPost = null
@@ -234,19 +253,66 @@ async function createFormsScenario(mode) {
     find('.body-weight-form').requestSubmit()
     await waitFor(() => pendingPost, 'pending weight POST before section unmount')
     await nav('overview', '.dashboard-card')
-    check(!pendingPost.signal.aborted, 'Navigating away aborted an in-flight body weight save')
+    check(pendingPost.signal instanceof AbortSignal && pendingPost.signal.aborted,
+      'Navigating away did not abort the in-flight body weight request')
     pendingPost.resolve()
-    await waitFor(() => all('.dashboard-card')[1].querySelector('.dashboard-value').textContent === '71.9 kg',
-      'Overview did not refresh after background body weight save completed')
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    check(all('.dashboard-card')[1].querySelector('.dashboard-value').textContent === '72.35 kg',
+      'Aborted body weight save refreshed Overview unexpectedly')
 
-    // 401 session expiration cleanly returns to Login without leaving form error state.
+    // TimeoutError displays ambiguous-outcome message without clearing input or auto-retrying.
     await nav('body-weight', '.body-weight-form')
     change('#body-weight', '72.1')
+    const weightPostsBeforeTimeout = posts.length
+    fault = 'timeout'
+    find('.body-weight-form').requestSubmit()
+    await waitFor(() => text('.body-weight-form-card .error-message').includes('Your change may still have been saved'),
+      'body weight TimeoutError alert')
+    check(find('#body-weight').value === '72.1', 'Body weight input should stay populated on TimeoutError')
+    check(find('.body-weight-form .submit-button').disabled === false, 'Body weight submit button stayed disabled after TimeoutError')
+    check(posts.length === weightPostsBeforeTimeout + 1, 'Body weight TimeoutError triggered automatic retries')
+
+    // 401 session expiration cleanly returns to Login without leaving form error state.
     fault = 401
     find('.body-weight-form').requestSubmit()
     await waitFor(() => find('#login-title') && text('.auth-card').includes('session has expired'),
       'login after body weight 401')
     check(!find('.body-weight-form'), 'Body weight form remained visible after 401')
+    check(runtimeErrors.length === 0, `Unexpected runtime/console errors: ${runtimeErrors.join('; ')}`)
+    return
+  }
+
+  if (mode === 'workout') {
+    await nav('workouts', '#exercise option[value="1"]')
+    change('#exercise', '1')
+    change('#workoutDate', today)
+    change('#weight', '82.5')
+    change('#reps', '6')
+
+    const postsBeforeTimeout = posts.length
+    fault = 'timeout'
+    find('.workout-form').requestSubmit()
+    await waitFor(() => text('.workout-form-card [role="alert"]').includes('Your change may still have been saved'),
+      'workout TimeoutError alert')
+    check(find('#weight').value === '82.5' && find('#reps').value === '6',
+      'Workout inputs were cleared after TimeoutError')
+    check(find('.workout-form .submit-button').disabled === false,
+      'Workout submit button remained disabled after TimeoutError')
+    check(posts.length === postsBeforeTimeout + 1, 'Workout TimeoutError triggered automatic retries')
+
+    pendingPost = null
+    holdPost = true
+    const countBeforeUnmount = posts.length
+    find('.workout-form').requestSubmit()
+    await waitFor(() => pendingPost, 'pending workout POST before unmount')
+    check(pendingPost.signal instanceof AbortSignal, 'Workout POST missing AbortSignal')
+    await nav('overview', '.dashboard-card')
+    check(pendingPost.signal.aborted, 'Navigating away did not abort the in-flight workout request')
+    pendingPost.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    check(posts.length === countBeforeUnmount + 1, 'Workout unmount caused unexpected extra POST')
+    check(all('.dashboard-card')[0].querySelector('.dashboard-value').textContent === '0',
+      'Aborted workout save triggered stale Overview refresh')
     check(runtimeErrors.length === 0, `Unexpected runtime/console errors: ${runtimeErrors.join('; ')}`)
     return
   }
@@ -317,7 +383,7 @@ async function createFormsScenario(mode) {
   const macroValues = all('.daily-nutrition__metric dd').map((el) => el.textContent.trim())
   check(macroValues[2] === '0 g', `Expected exact Carbs total '0 g', got '${macroValues[2]}'`)
 
-  // Unmount while POST is pending: navigating away keeps save alive and refreshes shared collection on resolve.
+  // Unmount while POST is pending: navigating away aborts the active request and avoids stale updates.
   await nav('nutrition', '.nutrition-form')
   change('#calories', '500')
   change('#protein', '30')
@@ -328,17 +394,32 @@ async function createFormsScenario(mode) {
   find('.nutrition-form').requestSubmit()
   await waitFor(() => pendingPost, 'pending nutrition POST before section unmount')
   await nav('overview', '.dashboard-card')
-  check(!pendingPost.signal.aborted, 'Navigating away aborted an in-flight nutrition save')
+  check(pendingPost.signal instanceof AbortSignal && pendingPost.signal.aborted,
+    'Navigating away did not abort the in-flight nutrition request')
   pendingPost.resolve()
-  await waitFor(() => text('.daily-nutrition-panel').includes('2654.75 kcal'),
-    'Overview did not refresh after background nutrition save completed')
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  check(text('.daily-nutrition-panel').includes('2154.75 kcal') &&
+    !text('.daily-nutrition-panel').includes('2654.75 kcal'),
+  'Aborted nutrition save refreshed Overview unexpectedly')
 
-  // 401 session expiration cleanly transitions to Login.
+  // TimeoutError displays ambiguous-outcome message without clearing input or auto-retrying.
   await nav('nutrition', '.nutrition-form')
   change('#calories', '500')
   change('#protein', '30')
   change('#carbs', '40')
   change('#fat', '10')
+  const nutritionPostsBeforeTimeout = posts.length
+  fault = 'timeout'
+  find('.nutrition-form').requestSubmit()
+  await waitFor(() => text('.nutrition-form-card .error-message').includes('Your change may still have been saved'),
+    'nutrition TimeoutError alert')
+  check(find('#calories').value === '500' && find('#carbs').value === '40',
+    'Nutrition inputs were cleared after TimeoutError')
+  check(find('.nutrition-form .submit-button').disabled === false,
+    'Nutrition submit button remained disabled after TimeoutError')
+  check(posts.length === nutritionPostsBeforeTimeout + 1, 'Nutrition TimeoutError triggered automatic retries')
+
+  // 401 session expiration cleanly transitions to Login.
   fault = 401
   find('.nutrition-form').requestSubmit()
   await waitFor(() => find('#login-title') && text('.auth-card').includes('session has expired'),
@@ -355,3 +436,6 @@ test('browser NutritionForm validates macros, preserves zero, prevents double-su
 
 test('browser BodyWeightForm and NutritionForm render readable semantic error tokens in light mode',
   { skip: !chrome }, () => runBrowserScenario(createFormsScenario, 'light-theme', { colorScheme: 'light' }))
+
+test('browser WorkoutForm aborts on unmount, preserves timeout errors, and does not auto-retry',
+  { skip: !chrome }, () => runBrowserScenario(createFormsScenario, 'workout'))

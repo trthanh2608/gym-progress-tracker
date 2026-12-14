@@ -30,6 +30,8 @@ function NutritionForm({ onNutritionAdded }) {
     mounted.current = true
     return () => {
       mounted.current = false
+      activeRequest.current?.abort()
+      activeRequest.current = null
     }
   }, [])
 
@@ -69,19 +71,17 @@ function NutritionForm({ onNutritionAdded }) {
 
     try {
       await createNutritionLog(validation.payload, { signal: controller.signal })
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || !mounted.current) return
       saved = true
-      if (mounted.current) {
-        setSuccessMessage('Nutrition log saved successfully!')
-        setValues({
-          calories: '',
-          protein: '',
-          carbs: '',
-          fat: '',
-          logDate: formatLocalCalendarDate(),
-        })
-        setFieldErrors({})
-      }
+      setSuccessMessage('Nutrition log saved successfully!')
+      setValues({
+        calories: '',
+        protein: '',
+        carbs: '',
+        fat: '',
+        logDate: formatLocalCalendarDate(),
+      })
+      setFieldErrors({})
     } catch (err) {
       if (err?.name !== 'AbortError' && !controller.signal.aborted && mounted.current) {
         setError(err instanceof TypeError
@@ -89,13 +89,15 @@ function NutritionForm({ onNutritionAdded }) {
           : err.message || 'Failed to save nutrition log.')
       }
     } finally {
-      activeRequest.current = null
+      if (activeRequest.current === controller) {
+        activeRequest.current = null
+      }
       if (mounted.current) {
         setSubmitting(false)
       }
     }
 
-    if (saved && typeof onNutritionAdded === 'function') {
+    if (saved && mounted.current && !controller.signal.aborted && typeof onNutritionAdded === 'function') {
       try {
         onNutritionAdded()
       } catch {

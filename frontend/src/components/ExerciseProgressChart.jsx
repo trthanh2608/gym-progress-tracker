@@ -39,6 +39,7 @@ export default function ExerciseProgressChart({ exercise, onClose }) {
 function ProgressData({ exerciseId, days }) {
   const [points, setPoints] = useState(null)
   const [error, setError] = useState(null)
+  const [retryCount, setRetryCount] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -47,16 +48,39 @@ function ProgressData({ exerciseId, days }) {
       try {
         const data = await getExerciseProgress(exerciseId, { signal: controller.signal })
         // A cancelled request can still resolve if the response is already being read.
-        if (!controller.signal.aborted) setPoints(aggregateProgress(data))
+        if (controller.signal.aborted) return
+        if (!Array.isArray(data)) {
+          throw new Error('Progress data could not be read. Please try again.')
+        }
+        setError(null)
+        setPoints(aggregateProgress(data))
       } catch (err) {
-        if (!controller.signal.aborted) setError(err.message || 'Failed to load progress.')
+        if (err?.name === 'AbortError' || controller.signal.aborted) return
+        setError(err instanceof TypeError
+          ? 'Cannot reach the server. Check your connection and try again.'
+          : err?.message || 'Failed to load progress.')
       }
     }
     queueMicrotask(load)
     return () => controller.abort()
-  }, [exerciseId])
+  }, [exerciseId, retryCount])
 
-  if (error) return <p role="alert" className="error-message">{error}</p>
+  function handleRetry() {
+    setError(null)
+    setPoints(null)
+    setRetryCount((count) => count + 1)
+  }
+
+  if (error) {
+    return (
+      <div className="collection-error-row">
+        <p role="alert" className="error-message">{error}</p>
+        <button type="button" className="retry-button" onClick={handleRetry}>
+          Retry
+        </button>
+      </div>
+    )
+  }
   if (points === null) return <p role="status" className="status-message">Loading progress…</p>
   if (points.length === 0) return <p role="status" className="status-message">Log a workout for this exercise to see your progress.</p>
 

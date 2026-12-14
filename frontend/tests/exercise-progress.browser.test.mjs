@@ -270,3 +270,133 @@ function browserScenario() {
 test('browser chart interactions, exercise switching and mutation refresh', { skip: !chrome }, () => {
   return runBrowserScenario(browserScenario)
 })
+
+async function recoveryScenario() {
+  const exercises = [
+    { id: 1, name: 'Bench Press', muscleGroup: 'Chest' },
+    { id: 2, name: 'Squat', muscleGroup: 'Legs' },
+    { id: 3, name: 'Row', muscleGroup: 'Back' },
+  ]
+  const pointsByExercise = {
+    1: [{ date: '2026-11-10', weight: 23.5, reps: 8 }],
+    2: [{ date: '2026-11-11', weight: 61, reps: 5 }],
+    3: [{ date: '2026-11-12', weight: 45, reps: 8 }],
+  }
+  const progressRequests = []
+  const faultByExercise = {}
+  const runtimeErrors = []
+  const originalConsoleError = console.error
+  console.error = (...args) => {
+    runtimeErrors.push(args.map(String).join(' '))
+    originalConsoleError.apply(console, args)
+  }
+  window.addEventListener('error', event => runtimeErrors.push(event.message || 'window-error'))
+  window.addEventListener('unhandledrejection', event => runtimeErrors.push(String(event.reason)))
+
+  let deferred = null
+  const json = data => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
+  const check = (condition, description) => { if (!condition) throw new Error(description) }
+
+  window.fetch = async (url, options = {}) => {
+    const endpoint = new URL(url, window.location.href).pathname
+    if (endpoint === '/api/auth/me') return json({ id: 7, username: 'student' })
+    if (endpoint === '/api/exercises') return json(exercises)
+    if (endpoint === '/api/workout-logs' || endpoint === '/api/workout-logs/history') return json([])
+    if (endpoint === '/api/body-weight-logs' || endpoint === '/api/nutrition-logs') return json([])
+    const match = /^\/api\/exercises\/(\d+)\/progress$/.exec(endpoint)
+    if (match) {
+      const id = Number(match[1])
+      progressRequests.push({ exercise: id, signal: options.signal })
+      const fault = faultByExercise[id]
+      if (fault === 'typeerror') throw new TypeError('Failed to fetch')
+      if (fault === 'malformed') return json({ unexpected: true })
+      if (fault === 'timeout') {
+        const err = new Error('The request timed out. Check your connection and try again.')
+        err.name = 'TimeoutError'
+        throw err
+      }
+      if (fault === 'abort') throw new DOMException('Session aborted', 'AbortError')
+      if (deferred?.exercise === id && !deferred.finish) {
+        return new Promise(resolve => { deferred.finish = () => resolve(json(deferred.points)) })
+      }
+      return json(pointsByExercise[id] ?? [])
+    }
+    throw new Error('Unexpected mocked request ' + endpoint)
+  }
+
+  const find = selector => document.querySelector(selector)
+  const all = selector => [...document.querySelectorAll(selector)]
+  const text = selector => find(selector)?.textContent ?? ''
+  const labels = () => all('.exercise-progress__point').map(point => point.getAttribute('aria-label'))
+  const exercise = name => all('.exercise-item').find(item => item.querySelector('.exercise-name').textContent === name)
+  const openProgress = name => exercise(name).querySelector('button').click()
+  const waitFor = async (predicate, description) => {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      if (predicate()) return
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    throw new Error('Timed out waiting for ' + description)
+  }
+
+  await waitFor(() => find('.app-nav a[data-section="progress"]'), 'progress nav link')
+  find('.app-nav a[data-section="progress"]').click()
+  await waitFor(() => exercise('Bench Press'), 'exercise catalog')
+
+  // 1. Network TypeError shows friendly error and recovers via Retry.
+  faultByExercise[1] = 'typeerror'
+  openProgress('Bench Press')
+  await waitFor(() => text('.exercise-progress [role="alert"]').includes('Cannot reach the server') &&
+    find('.exercise-progress .retry-button'), 'friendly network error with Retry button')
+  check(!text('.exercise-progress [role="alert"]').includes('Failed to fetch'),
+    'Raw TypeError message leaked into UI')
+  faultByExercise[1] = null
+  find('.exercise-progress .retry-button').click()
+  await waitFor(() => labels().some(label => label.includes(', 23.5 kg,')), 'retry recovers chart')
+  check(!find('.exercise-progress [role="alert"]'), 'Error alert did not clear after retry')
+
+  // 2. Malformed non-array payload shows error + Retry, not empty history.
+  faultByExercise[2] = 'malformed'
+  openProgress('Squat')
+  await waitFor(() => text('.exercise-progress [role="alert"]').includes('Progress data could not be read') &&
+    find('.exercise-progress .retry-button'), 'malformed payload error')
+  check(!text('.exercise-progress').includes('Log a workout'),
+    'Malformed payload silently fell back to empty-history message')
+  faultByExercise[2] = null
+  find('.exercise-progress .retry-button').click()
+  await waitFor(() => labels().some(label => label.includes(', 61 kg,')), 'retry recovers after malformed payload')
+
+  // 3. TimeoutError displays timeout error cleanly and recovers via Retry.
+  faultByExercise[1] = 'timeout'
+  openProgress('Bench Press')
+  await waitFor(() => text('.exercise-progress [role="alert"]').includes('timed out') &&
+    find('.exercise-progress .retry-button'), 'timeout error alert')
+  faultByExercise[1] = null
+  find('.exercise-progress .retry-button').click()
+  await waitFor(() => labels().some(label => label.includes(', 23.5 kg,')), 'retry recovers after timeout')
+
+  // 4. External AbortError (session abort) does not display a false alert.
+  const countBeforeAbort = progressRequests.length
+  faultByExercise[3] = 'abort'
+  openProgress('Row')
+  await waitFor(() => progressRequests.length > countBeforeAbort, 'abort request issued')
+  await new Promise(resolve => setTimeout(resolve, 20))
+  check(!find('.exercise-progress [role="alert"]'), 'AbortError showed a false error alert')
+
+  // 5. Stale responses from aborted retry/switch do not overwrite newer results.
+  faultByExercise[3] = null
+  deferred = { exercise: 1, points: [{ date: '2026-11-10', weight: 999, reps: 1 }] }
+  openProgress('Bench Press')
+  await waitFor(() => deferred.finish, 'deferred request for Bench Press')
+  const staleRequest = progressRequests.at(-1)
+  openProgress('Squat')
+  await waitFor(() => staleRequest.signal.aborted && labels().some(label => label.includes(', 61 kg,')),
+    'switch aborts stale request and loads Squat')
+  deferred.finish()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  check(labels().length === 1 && !labels().join(' ').includes('999 kg'),
+    'Stale response overwrote newer chart data')
+  check(runtimeErrors.length === 0, `Unexpected runtime errors: ${runtimeErrors.join('; ')}`)
+}
+
+test('browser chart recovery handles network errors, retry, malformed data, timeouts, aborts, and stale responses',
+  { skip: !chrome }, () => runBrowserScenario(recoveryScenario))

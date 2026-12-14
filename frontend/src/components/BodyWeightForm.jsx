@@ -37,6 +37,8 @@ function BodyWeightForm({ onWeightAdded, existingRecords = [] }) {
     mounted.current = true
     return () => {
       mounted.current = false
+      activeRequest.current?.abort()
+      activeRequest.current = null
     }
   }, [])
 
@@ -73,14 +75,12 @@ function BodyWeightForm({ onWeightAdded, existingRecords = [] }) {
 
     try {
       await createBodyWeightLog(validation.payload, { signal: controller.signal })
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || !mounted.current) return
       saved = true
-      if (mounted.current) {
-        setSuccessMessage('Body weight logged successfully!')
-        setWeight('')
-        setLogDate(formatLocalCalendarDate())
-        setFieldErrors({})
-      }
+      setSuccessMessage('Body weight logged successfully!')
+      setWeight('')
+      setLogDate(formatLocalCalendarDate())
+      setFieldErrors({})
     } catch (err) {
       if (err?.name !== 'AbortError' && !controller.signal.aborted && mounted.current) {
         setError(err instanceof TypeError
@@ -88,13 +88,15 @@ function BodyWeightForm({ onWeightAdded, existingRecords = [] }) {
           : err.message || 'Failed to save body weight.')
       }
     } finally {
-      activeRequest.current = null
+      if (activeRequest.current === controller) {
+        activeRequest.current = null
+      }
       if (mounted.current) {
         setSubmitting(false)
       }
     }
 
-    if (saved && typeof onWeightAdded === 'function') {
+    if (saved && mounted.current && !controller.signal.aborted && typeof onWeightAdded === 'function') {
       try {
         onWeightAdded()
       } catch {

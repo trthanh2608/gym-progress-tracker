@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getCurrentUser, login } from '../services/api'
 import { validateLogin } from '../utils/authValidation'
 import AuthField from './AuthField'
@@ -8,7 +8,17 @@ function Login({ onAuthenticated, onShowRegister, notice }) {
   const [errors, setErrors] = useState({})
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const inFlight = useRef(false)
+  const activeRequest = useRef(null)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      activeRequest.current?.abort()
+      activeRequest.current = null
+    }
+  }, [])
 
   function handleChange(event) {
     const { name, value } = event.target
@@ -19,7 +29,7 @@ function Login({ onAuthenticated, onShowRegister, notice }) {
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (inFlight.current) return
+    if (activeRequest.current || submitting) return
     const validation = validateLogin(values)
     setErrors(validation)
     setError('')
@@ -28,24 +38,33 @@ function Login({ onAuthenticated, onShowRegister, notice }) {
       return
     }
 
-    inFlight.current = true
+    const controller = new AbortController()
+    activeRequest.current = controller
     setSubmitting(true)
     try {
-      await login(values)
-      const user = await getCurrentUser()
+      await login(values, { signal: controller.signal })
+      if (controller.signal.aborted || !mounted.current) return
+      const user = await getCurrentUser({ signal: controller.signal })
+      if (controller.signal.aborted || !mounted.current) return
       if (!user) {
         throw new Error('Sign-in could not be confirmed. Check that session cookies are allowed and try again.')
       }
       setValues({ username: '', password: '' })
       onAuthenticated(user)
     } catch (err) {
-      setError(err instanceof TypeError
-        ? 'Cannot reach the server. Check your connection and try again.'
-        : err.message || 'Unable to sign in. Please try again.')
-      setValues((previous) => ({ ...previous, password: '' }))
+      if (err?.name !== 'AbortError' && !controller.signal.aborted && mounted.current) {
+        setError(err instanceof TypeError
+          ? 'Cannot reach the server. Check your connection and try again.'
+          : err?.message || 'Unable to sign in. Please try again.')
+        setValues((previous) => ({ ...previous, password: '' }))
+      }
     } finally {
-      inFlight.current = false
-      setSubmitting(false)
+      if (activeRequest.current === controller) {
+        activeRequest.current = null
+      }
+      if (mounted.current) {
+        setSubmitting(false)
+      }
     }
   }
 
