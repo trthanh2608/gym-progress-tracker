@@ -85,7 +85,7 @@
   margin: auto;
   padding: clamp(16px, 4vw, 24px);
   border: 1px solid var(--border-strong);
-  border-top: 2px solid var(--accent-deep);
+  border-top: 3px solid var(--accent);
   border-radius: var(--radius-lg);
   background-color: var(--surface);
   color: var(--text-h);
@@ -95,6 +95,7 @@
 
 .log-entry-dialog::backdrop {
   background-color: var(--backdrop);
+  backdrop-filter: blur(6px);
 }
 
 .log-entry-dialog h2 {

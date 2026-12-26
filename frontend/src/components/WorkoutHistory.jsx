@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import WorkoutDeleteDialog from './WorkoutDeleteDialog'
 import WorkoutSetDialog from './WorkoutSetDialog'
+import { getExerciseImage } from '../utils/exerciseMedia'
 import './WorkoutHistory.css'
 
 const SUCCESS_MESSAGES = {
@@ -64,15 +65,28 @@ function WorkoutHistory({ collection, onWorkoutDeleted }) {
             {workouts.map((workout, index) => {
               const workoutLabel = `${workout.exerciseName} on ${workout.workoutDate}`
               const canAddSet = Number.isInteger(Number(workout.id)) && Number(workout.id) > 0
+              const thumbSrc = getExerciseImage(workout.exerciseName)
               return (
                 <li
                   key={`workout-${workout.id}-${index}`}
                   className="workout-history-item"
                 >
                   <div className="workout-item-header">
-                    <div className="workout-item-heading">
-                      <span className="workout-item-name">{workout.exerciseName}</span>
-                      <span className="workout-item-date">{workout.workoutDate}</span>
+                    <div className="workout-item-lead">
+                      {thumbSrc && (
+                        <div className="workout-item-thumb-wrap">
+                          <img
+                            src={thumbSrc}
+                            alt=""
+                            className="workout-item-thumb"
+                            loading="lazy"
+                          />
+                        </div>
+                      )}
+                      <div className="workout-item-heading">
+                        <span className="workout-item-name">{workout.exerciseName}</span>
+                        <span className="workout-item-date">{workout.workoutDate}</span>
+                      </div>
                     </div>
                     {canAddSet && (
                       <div className="log-entry-actions">

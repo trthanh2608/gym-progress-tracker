@@ -46,7 +46,7 @@ export async function runBrowserScenario(scenario, argument = null, { colorSchem
   const assets = new Map(output.output.map(asset => [asset.fileName, asset.code ?? asset.source]))
   const script = '<script>(' + reportScenario.toString() + ')(' + scenario.toString() +
     ',' + JSON.stringify(argument) + ')</script>'
-  const mimeTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
+  const mimeTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' }
   const server = createServer((request, response) => {
     const filename = request.url === '/' ? 'index.html' : request.url.slice(1)
     const resource = assets.get(filename)

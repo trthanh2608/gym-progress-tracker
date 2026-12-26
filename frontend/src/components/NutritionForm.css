@@ -3,7 +3,7 @@
   text-align: left;
   background-color: var(--surface);
   border: 1px solid var(--border);
-  border-top: 2px solid var(--accent-deep);
+  border-top: 3px solid var(--accent);
   border-radius: var(--radius-lg);
   padding: clamp(16px, 2.5vw, 22px);
   box-shadow: var(--shadow-sm);

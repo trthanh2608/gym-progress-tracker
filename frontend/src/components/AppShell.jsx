@@ -1,4 +1,5 @@
 import { SECTIONS } from '../utils/navigation'
+import ThemeToggle from './ThemeToggle'
 import './AppShell.css'
 
 const SECTION_DESCRIPTIONS = {
@@ -9,6 +10,81 @@ const SECTION_DESCRIPTIONS = {
   progress: 'Inspect strength progression per exercise over time.',
 }
 
+function BrandMark() {
+  return (
+    <span className="app-shell-mark" aria-hidden="true">
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M6.5 6.5v11M17.5 6.5v11M3 9.5v5M21 9.5v5M6.5 12h11" />
+      </svg>
+    </span>
+  )
+}
+
+function NavIcon({ id }) {
+  const shared = {
+    width: 16,
+    height: 16,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': true,
+    className: 'app-nav-icon',
+  }
+
+  if (id === 'overview') {
+    return (
+      <svg {...shared}>
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    )
+  }
+  if (id === 'workouts') {
+    return (
+      <svg {...shared}>
+        <path d="M6.5 6.5v11M17.5 6.5v11M3 9.5v5M21 9.5v5M6.5 12h11" />
+      </svg>
+    )
+  }
+  if (id === 'nutrition') {
+    return (
+      <svg {...shared}>
+        <path d="M12 3c2.5 2.5 4 5.5 4 8a4 4 0 1 1-8 0c0-2.5 1.5-5.5 4-8z" />
+        <path d="M12 14v7" />
+      </svg>
+    )
+  }
+  if (id === 'body-weight') {
+    return (
+      <svg {...shared}>
+        <rect x="3" y="3" width="18" height="18" rx="3" />
+        <path d="M8 10a4 4 0 0 1 8 0" />
+        <path d="m12 10 2-2" />
+      </svg>
+    )
+  }
+  return (
+    <svg {...shared}>
+      <path d="M3 17l6-6 4 4 8-8" />
+      <path d="M17 7h4v4" />
+    </svg>
+  )
+}
+
 function AppShell({
   user,
   activeSection,
@@ -16,6 +92,8 @@ function AppShell({
   onLogout,
   loggingOut,
   logoutError,
+  theme,
+  onToggleTheme,
   children,
 }) {
   const currentSection = SECTIONS.find((section) => section.id === activeSection) ?? SECTIONS[0]
@@ -41,8 +119,11 @@ function AppShell({
       <div className="app-shell-frame">
         <div className="app-shell-sidebar">
           <div className="app-shell-brand">
-            <h1 className="app-shell-title">Gym Progress Tracker</h1>
-            <p className="app-shell-subtitle">Training &amp; Nutrition Log</p>
+            <BrandMark />
+            <div className="app-shell-brand-copy">
+              <h1 className="app-shell-title">Gym Progress Tracker</h1>
+              <p className="app-shell-subtitle">Training &amp; Nutrition Log</p>
+            </div>
           </div>
 
           <nav className="app-nav" aria-label="Primary">
@@ -57,7 +138,8 @@ function AppShell({
                   data-section={section.id}
                   onClick={handleLinkClick(section.id)}
                 >
-                  {section.label}
+                  <NavIcon id={section.id} />
+                  <span>{section.label}</span>
                 </a>
               )
             })}
@@ -73,21 +155,24 @@ function AppShell({
               ) : null}
             </div>
 
-            {user ? (
-              <div className="app-shell-account">
-                <span className="header-account">
-                  Signed in as <strong>{user.username}</strong>
-                </span>
-                <button
-                  type="button"
-                  className="logout-button"
-                  onClick={onLogout}
-                  disabled={loggingOut}
-                >
-                  {loggingOut ? 'Logging out...' : 'Log out'}
-                </button>
-              </div>
-            ) : null}
+            <div className="app-shell-account">
+              <ThemeToggle mode={theme} onToggle={onToggleTheme} />
+              {user ? (
+                <>
+                  <span className="header-account">
+                    Signed in as <strong>{user.username}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="logout-button"
+                    onClick={onLogout}
+                    disabled={loggingOut}
+                  >
+                    {loggingOut ? 'Logging out...' : 'Log out'}
+                  </button>
+                </>
+              ) : null}
+            </div>
           </header>
 
           {logoutError ? (

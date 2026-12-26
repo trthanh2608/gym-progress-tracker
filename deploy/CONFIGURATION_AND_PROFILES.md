@@ -9,19 +9,19 @@
 
 Gym Progress Tracker enforces strict profile separation so production templates never inherit insecure local development defaults:
 
-| Aspect | Default (Dev) | `demo` | `private-prod` (Template) | `cutover` |
-| --- | --- | --- | --- | --- |
-| Primary config | `application.yml` | `application-demo.yml` + `DemoDatabaseConfig` | `application-private-prod.yml` + `PrivateProdConfig` | `application-cutover.yml` (untouched) |
-| Datasource guard | Local `localhost:3306/gym_tracker` dev default | Loopback ephemeral `gym_demo_*` verified by UUID/datadir/grants/indexes | Validated private/loopback target via `GYM_PROD_DB_*` + `SELECT 1, DATABASE()` | Explicit `GYM_CUTOVER_DB_*` + `VERIFY_IDENTITY` |
-| `ddl-auto` | `update` | `validate` (enforced fail-closed) | `validate` (enforced fail-closed) | `validate` |
-| `sql.init.mode` | `always` | `never` (enforced fail-closed) | `never` (enforced fail-closed) | `never` |
-| `spring.flyway.enabled` | `false` | `false` (enforced fail-closed) | `false` (enforced fail-closed) | `false` |
-| `show-sql` / bind logging | `true` / dev debug | `false` / `OFF` | `false` / `OFF` (enforced fail-closed) | `false` / `OFF` |
-| `server.address` | Default | `127.0.0.1` | Loopback or RFC1918/RFC4193 IP only (default `127.0.0.1`) | Managed externally |
-| `gym.security.proxy.mode` | `direct` | `direct` (or `trusted-proxy` in `--https-rehearsal`) | `trusted-proxy` + `require-trusted-proxy=true` + secret >= 32 chars | Default unless configured |
-| `gym.security.cors.allowed-origins` | `["http://localhost:5173"]` | Inherited or overridden | `[]` (enforced empty — same-origin `/api` required) | Inherited |
-| Rate limiting | Enabled (`true`) | Enabled (`true`, enforced fail-closed) | Enabled (`true`, enforced fail-closed) | Enabled |
-| Logback output | Console (`CONSOLE` + JSON `AUDIT_CONSOLE`) | Console (`CONSOLE` + JSON `AUDIT_CONSOLE`) | Console + rotated files (`gym-tracker-app.log` & `gym-tracker-security-audit.log`) | Standard |
+| Aspect | Default (Fail-Safe) | `dev` (Local Dev) | `demo` | `private-prod` (Template) | `cutover` |
+| --- | --- | --- | --- | --- | --- |
+| Primary config | `application.yml` | `application-dev.yml` (`--spring.profiles.active=dev`) | `application-demo.yml` + `DemoDatabaseConfig` | `application-private-prod.yml` + `PrivateProdConfig` | `application-cutover.yml` (untouched) |
+| Datasource guard | `localhost:3306/gym_tracker` (`useSSL=true`, empty user/pass) | Local `localhost:3306/gym_tracker` (`DB_USERNAME`/`DB_PASSWORD`, default `root`) | Loopback ephemeral `gym_demo_*` verified by UUID/datadir/grants/indexes | Validated private/loopback target via `GYM_PROD_DB_*` + `SELECT 1, DATABASE()` | Explicit `GYM_CUTOVER_DB_*` + `VERIFY_IDENTITY` |
+| `ddl-auto` | `validate` | `update` | `validate` (enforced fail-closed) | `validate` (enforced fail-closed) | `validate` |
+| `sql.init.mode` | `never` | `always` (`db/dev-exercises.sql`) | `never` (enforced fail-closed) | `never` (enforced fail-closed) | `never` |
+| `spring.flyway.enabled` | `false` | `false` | `false` (enforced fail-closed) | `false` (enforced fail-closed) | `false` |
+| `show-sql` / bind logging | `false` / `OFF` | `true` / dev debug | `false` / `OFF` | `false` / `OFF` (enforced fail-closed) | `false` / `OFF` |
+| `server.address` | Default | Default | `127.0.0.1` | Loopback or RFC1918/RFC4193 IP only (default `127.0.0.1`) | Managed externally |
+| `gym.security.proxy.mode` | `direct` | `direct` | `direct` (or `trusted-proxy` in `--https-rehearsal`) | `trusted-proxy` + `require-trusted-proxy=true` + secret >= 32 chars | Default unless configured |
+| `gym.security.cors.allowed-origins` | `[]` | `["http://localhost:5173"]` | Inherited or overridden | `[]` (enforced empty — same-origin `/api` required) | Inherited |
+| Rate limiting | Enabled (`true`) | Enabled (`true`) | Enabled (`true`, enforced fail-closed) | Enabled (`true`, enforced fail-closed) | Enabled |
+| Logback output | Console (`CONSOLE` + JSON `AUDIT_CONSOLE`) | Console (`CONSOLE` + JSON `AUDIT_CONSOLE`) | Console (`CONSOLE` + JSON `AUDIT_CONSOLE`) | Console + rotated files (`gym-tracker-app.log` & `gym-tracker-security-audit.log`) | Standard |
 
 ---
 

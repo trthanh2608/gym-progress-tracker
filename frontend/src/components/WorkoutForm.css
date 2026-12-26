@@ -3,7 +3,7 @@
   text-align: left;
   background-color: var(--surface);
   border: 1px solid var(--border);
-  border-top: 2px solid var(--accent-deep);
+  border-top: 3px solid var(--accent);
   border-radius: var(--radius-lg);
   padding: clamp(16px, 2.5vw, 22px);
   box-shadow: var(--shadow-sm);
@@ -116,6 +116,59 @@
   color: var(--danger-text);
 }
 
+.workout-exercise-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+}
+
+.workout-exercise-preview-media {
+  flex-shrink: 0;
+  width: 76px;
+  aspect-ratio: 4 / 3;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  padding: 3px;
+}
+
+.workout-exercise-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.workout-exercise-preview-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.workout-exercise-preview-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.workout-exercise-preview-muscle {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+
 .workout-form .submit-button {
   grid-column: 1 / -1;
   justify-self: start;
@@ -131,7 +184,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .workout-form .submit-button:focus-visible {
@@ -141,6 +194,7 @@
 
 .workout-form .submit-button:hover:not(:disabled) {
   background-color: var(--accent-strong);
+  box-shadow: 0 8px 20px -6px rgba(16, 185, 129, 0.45);
   opacity: 1;
 }
 

@@ -135,7 +135,7 @@ test('production Vite build runs in Chrome under strict CSP with zero unsafe-inl
     })
 
     const assets = new Map(output.output.map((asset) => [asset.fileName, asset.code ?? asset.source]))
-    const mimeTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' }
+    const mimeTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' }
     const harnessJs = `(${cspScenario.toString()})();`
 
     const server = createServer((request, response) => {

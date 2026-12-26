@@ -24,12 +24,19 @@
   flex-direction: column;
   background-color: var(--surface);
   border: 1px solid var(--border);
-  border-top: 2px solid var(--accent-deep);
+  border-top: 3px solid var(--accent);
   border-radius: var(--radius-lg);
-  padding: clamp(15px, 2.5vw, 20px);
+  padding: clamp(16px, 2.5vw, 22px);
   box-shadow: var(--shadow-sm);
   min-width: 0;
   overflow-wrap: anywhere;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.dashboard-card:hover {
+  border-color: var(--accent-border);
+  box-shadow: var(--shadow);
+  transform: translateY(-2px);
 }
 
 .dashboard-card h3 {
@@ -44,10 +51,10 @@
 
 .dashboard-value {
   margin: 0;
-  font-size: clamp(1.5rem, 2.4vw, 1.9rem);
+  font-size: clamp(1.65rem, 2.6vw, 2.1rem);
   font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   color: var(--text-h);
 }
@@ -155,7 +162,7 @@
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: clamp(15px, 2.5vw, 22px);
+  padding: clamp(16px, 2.5vw, 24px);
   box-shadow: var(--shadow-sm);
   min-width: 0;
   overflow-wrap: anywhere;

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import AppShell from './components/AppShell'
 import Header from './components/Header'
+import ThemeToggle from './components/ThemeToggle'
 import WorkoutForm from './components/WorkoutForm'
 import WorkoutHistory from './components/WorkoutHistory'
 import BodyWeightForm from './components/BodyWeightForm'
@@ -25,12 +26,14 @@ import {
 import useTrackerCollection from './hooks/useTrackerCollection'
 import { sortLogsByDate } from './utils/logMeasurements'
 import { parseSectionFromHash, sectionHash } from './utils/navigation'
+import { getExerciseImage } from './utils/exerciseMedia'
+import { applyTheme, cycleTheme, readStoredTheme } from './utils/theme'
 import { normalizeWorkoutHistory } from './utils/workoutHistory'
 import './App.css'
 import ExerciseProgressChart from './components/ExerciseProgressChart'
 
 // Keeping tracker state inside this component means logout unmounts all loaded data.
-function Tracker({ user, onLogout, loggingOut, logoutError }) {
+function Tracker({ user, onLogout, loggingOut, logoutError, theme, onToggleTheme }) {
   const [activeSection, setActiveSection] = useState(() => parseSectionFromHash(window.location.hash))
   const [selectedExercise, setSelectedExercise] = useState(null)
   const exercisesCollection = useTrackerCollection(getExercises)
@@ -143,19 +146,34 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
                 <p className="status-message">No exercises found.</p>
               ) : (
                 <ul className="exercise-list">
-                  {exercisesCollection.records.map((exercise) => (
-                    <li key={exercise.id} className="exercise-item">
-                      <span className="exercise-name">{exercise.name}</span>
-                      <span className="exercise-muscle">{exercise.muscleGroup}</span>
-                      <button
-                        type="button"
-                        className="progress-button"
-                        onClick={() => setSelectedExercise(exercise)}
-                      >
-                        Progress
-                      </button>
-                    </li>
-                  ))}
+                  {exercisesCollection.records.map((exercise) => {
+                    const imageSrc = getExerciseImage(exercise.name)
+                    return (
+                      <li key={exercise.id} className="exercise-item">
+                        {imageSrc ? (
+                          <div className="exercise-card-media">
+                            <img
+                              src={imageSrc}
+                              alt=""
+                              className="exercise-illustration"
+                              loading="lazy"
+                            />
+                          </div>
+                        ) : null}
+                        <div className="exercise-card-body">
+                          <span className="exercise-name">{exercise.name}</span>
+                          <span className="exercise-muscle">{exercise.muscleGroup}</span>
+                          <button
+                            type="button"
+                            className="progress-button"
+                            onClick={() => setSelectedExercise(exercise)}
+                          >
+                            Progress
+                          </button>
+                        </div>
+                      </li>
+                    )
+                  })}
                 </ul>
               )
             )}
@@ -189,6 +207,8 @@ function Tracker({ user, onLogout, loggingOut, logoutError }) {
       onLogout={onLogout}
       loggingOut={loggingOut}
       logoutError={logoutError}
+      theme={theme}
+      onToggleTheme={onToggleTheme}
     >
       {renderSection()}
     </AppShell>
@@ -202,8 +222,17 @@ function App() {
   const [notice, setNotice] = useState(null)
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
+  const [theme, setTheme] = useState(() => readStoredTheme())
   const logoutInFlight = useRef(false)
   const stopTrackerSession = useRef(null)
+
+  useEffect(() => {
+    applyTheme(theme)
+  }, [theme])
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((current) => cycleTheme(current))
+  }, [])
 
   const showGuest = useCallback((nextNotice = null) => {
     stopTrackerSession.current?.()
@@ -282,11 +311,14 @@ function App() {
 
   if (session.status === 'authenticated') {
     return <Tracker key={session.user.id} user={session.user} onLogout={handleLogout}
-      loggingOut={loggingOut} logoutError={logoutError} />
+      loggingOut={loggingOut} logoutError={logoutError} theme={theme} onToggleTheme={handleToggleTheme} />
   }
 
   return (
     <div className="app-container auth-shell">
+      <div className="auth-topbar">
+        <ThemeToggle mode={theme} onToggle={handleToggleTheme} />
+      </div>
       <Header />
       {session.status === 'checking' ? (
         <main className="auth-card" aria-busy="true">

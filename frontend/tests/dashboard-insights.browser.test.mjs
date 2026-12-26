@@ -181,9 +181,9 @@ async function insightsScenario(mode) {
     const panelBg = getComputedStyle(find('.body-weight-chart-panel')).backgroundColor
     const headingColor = getComputedStyle(find('#dashboard-title')).color
     const axisFill = getComputedStyle(find('.body-weight-chart__axis')).fill
-    check(rootBg === 'rgb(246, 243, 238)', `Expected light root background, got ${rootBg}`)
+    check(rootBg === 'rgb(244, 247, 249)', `Expected light root background, got ${rootBg}`)
     check(panelBg === 'rgb(255, 255, 255)', `Expected light surface card, got ${panelBg}`)
-    check(headingColor === 'rgb(27, 24, 21)', `Expected dark heading text in light mode, got ${headingColor}`)
+    check(headingColor === 'rgb(15, 23, 42)', `Expected dark heading text in light mode, got ${headingColor}`)
     check(axisFill !== panelBg, 'Chart axis label fill had zero contrast in light mode')
     return
   }

@@ -107,7 +107,9 @@
 }
 
 .submit-button:hover:not(:disabled) {
-  opacity: 0.9;
+  background-color: var(--accent-strong);
+  box-shadow: 0 8px 20px -6px rgba(16, 185, 129, 0.45);
+  opacity: 1;
 }
 
 .submit-button:active:not(:disabled) {

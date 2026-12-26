@@ -53,12 +53,38 @@
   border-bottom: 1px solid var(--border);
 }
 
+.workout-history-section .workout-item-lead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.workout-history-section .workout-item-thumb-wrap {
+  flex-shrink: 0;
+  width: 60px;
+  aspect-ratio: 4 / 3;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  padding: 2px;
+}
+
+.workout-history-section .workout-item-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
 .workout-history-section .workout-item-heading {
   display: flex;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
-  flex: 1 1 140px;
+  flex: 1 1 auto;
 }
 
 .workout-history-section .workout-item-name {

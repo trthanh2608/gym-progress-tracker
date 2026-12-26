@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createWorkoutLog } from '../services/api'
+import { getExerciseImage } from '../utils/exerciseMedia'
 import { MAX_REPS, validateWorkoutCreateDraft } from '../utils/workoutValidation'
 import './WorkoutForm.css'
 
@@ -93,6 +94,9 @@ function WorkoutForm({
     }
   }
 
+  const selectedExercise = exercises.find((item) => String(item.id) === String(exercise)) ?? null
+  const selectedExerciseImage = selectedExercise ? getExerciseImage(selectedExercise.name) : null
+
   return (
     <section className="card workout-form-card">
       <h2 className="form-title">Log Workout</h2>
@@ -141,6 +145,23 @@ function WorkoutForm({
             <p id="exercise-error" className="field-error-message" role="alert">
               {fieldErrors.exercise}
             </p>
+          )}
+          {selectedExercise && selectedExerciseImage && (
+            <div className="workout-exercise-preview">
+              <div className="workout-exercise-preview-media">
+                <img
+                  src={selectedExerciseImage}
+                  alt=""
+                  className="workout-exercise-preview-img"
+                />
+              </div>
+              <div className="workout-exercise-preview-copy">
+                <span className="workout-exercise-preview-name">{selectedExercise.name}</span>
+                {selectedExercise.muscleGroup && (
+                  <span className="workout-exercise-preview-muscle">{selectedExercise.muscleGroup}</span>
+                )}
+              </div>
+            </div>
           )}
         </div>
 

@@ -35,7 +35,7 @@ frontend/
 - **UI Library**: React `^19.2.8` and React DOM `^19.2.8`
 - **Build Tool**: Vite `^8.3.0` with `@vitejs/plugin-react` `^6.1.1`
 - **Language**: JavaScript / JSX (`"type": "module"` ES modules; TypeScript is not used, and there are zero external routing, global state, or chart library dependencies)
-- **Styling**: Co-located plain CSS stylesheets built on semantic light/dark CSS custom properties in `src/index.css` (`prefers-color-scheme`)
+- **Styling & Assets**: Co-located plain CSS stylesheets built on Kinetic Athletic dark/light CSS custom properties in `src/index.css` (`prefers-color-scheme` + `ThemeToggle` **Auto / Dark / Light** preference), plus 9 bundled same-origin anatomical exercise illustrations in `src/assets/exercises/`
 - **Linting**: ESLint `^10.10.0` using flat config (`eslint.config.js` with `@eslint/js`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, and `globals`)
 - **Testing**: Node.js built-in test runner (`node --test`) for unit/mocked-API tests and headless Chrome/Edge browser scenarios (`tests/support/browser.mjs`)
 
