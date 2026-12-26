@@ -132,9 +132,11 @@ class SecurityHeadersAndAuditTest {
                 .andExpect(status().isForbidden());
 
         // 2. Fetch CSRF
+        MockHttpSession initialSession = new MockHttpSession(null, "SENSITIVE-SESSION-TOKEN-789");
         MvcResult csrfRes = mvc.perform(get("/api/auth/csrf")
                         .with(req -> { req.setRemoteAddr("127.0.0.1"); return req; })
-                        .header("Host", "localhost"))
+                        .header("Host", "localhost")
+                        .session(initialSession))
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode csrf = mapper.readTree(csrfRes.getResponse().getContentAsString());
