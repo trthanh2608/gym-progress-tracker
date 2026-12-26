@@ -3,6 +3,12 @@
 server:
   port: ${PORT:8080}
 
+gym:
+  security:
+    cors:
+      allowed-origins:
+        - ${CORS_ALLOWED_ORIGIN:https://gym-progress-tracker-flame.vercel.app}
+
 spring:
   datasource:
     url: ${DB_URL}
