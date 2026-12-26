@@ -15,4 +15,4 @@ COPY --from=build --chown=app:app /app/target/gym-tracker-0.0.1-SNAPSHOT.jar /ap
 
 USER app
 EXPOSE 8080
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-XX:TieredStopAtLevel=1", "-jar", "/app/app.jar"]
