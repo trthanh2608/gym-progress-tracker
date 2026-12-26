@@ -126,7 +126,7 @@ test('a rejected write is not automatically replayed', async (t) => {
 
 test('existing API 401 errors do not initiate logout or authentication requests', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => json({}, 401))
-  await assert.rejects(getExercises(), /Failed to fetch exercises: 401/)
+  await assert.rejects(getExercises(), /Unable to load exercises\. Please try again\./)
   assert.equal(fetch.mock.callCount(), 1)
   assert.equal(fetch.mock.calls[0].arguments[0], `${base}/exercises`)
 })
@@ -201,7 +201,7 @@ test('login, registration, /me, and public catalog failures never emit tracker e
   await assert.rejects(login(credentials), { message: 'Invalid username or password.' })
   await assert.rejects(register({ ...credentials, email: publicUser.email }), /Unable to create your account/)
   assert.equal(await getCurrentUser(), null)
-  await assert.rejects(getExercises(), /Failed to fetch exercises: 401/)
+  await assert.rejects(getExercises(), /Unable to load exercises\. Please try again\./)
   assert.equal(expired.mock.callCount(), 0)
 })
 

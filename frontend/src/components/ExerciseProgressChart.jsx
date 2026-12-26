@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getExerciseProgress } from '../services/api'
 import { aggregateProgress, filterProgress, formatProgressDate, layoutProgress } from '../utils/exerciseProgress'
 import './ExerciseProgressChart.css'
@@ -105,21 +105,28 @@ function ProgressPlot({ points }) {
   const [selectedIndex, setSelectedIndex] = useState(null)
 
   useLayoutEffect(() => {
+    const node = container.current
+    if (!node || typeof ResizeObserver !== 'function') return
     const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)))
-    observer.observe(container.current)
+    observer.observe(node)
     return () => observer.disconnect()
   }, [])
 
-  const { axisWidth, plotWidth, height, plotTop, plotBottom, markers, dateTicks, weightTicks } =
-    layoutProgress(points, width)
-  const activeIndex = hoveredIndex ?? focusedIndex ?? selectedIndex
+  const layout = useMemo(() => layoutProgress(points, width), [points, width])
+  const { axisWidth, plotWidth, height, plotTop, plotBottom, markers, dateTicks, weightTicks } = layout
+  const clampIndex = (idx) => (idx != null && idx < markers.length ? idx : null)
+  const safeHovered = clampIndex(hoveredIndex)
+  const safeFocused = clampIndex(focusedIndex)
+  const safeSelected = clampIndex(selectedIndex)
+  const activeIndex = safeHovered ?? safeFocused ?? safeSelected
   const active = markers[activeIndex]
-  const tabStop = focusedIndex ?? selectedIndex ?? markers.length - 1
+  const tabStop = safeFocused ?? safeSelected ?? markers.length - 1
   const scrolls = width > 0 && plotWidth + axisWidth > width
 
   useLayoutEffect(() => {
     // Open dense histories at the newest records.
     const element = viewport.current
+    if (!element) return
     element.scrollLeft = element.scrollWidth - element.clientWidth
   }, [plotWidth, width])
 

@@ -108,7 +108,26 @@ server {
         proxy_read_timeout    5s;
     }
 
-    # Reverse proxy /api to loopback-bound Spring Boot.
+    # Reverse proxy exact /api and /api/ to loopback-bound Spring Boot.
+    location = /api {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Port  443;
+        proxy_set_header Forwarded         "";
+        proxy_set_header X-Real-IP         "";
+        proxy_set_header X-Proxy-Secret    "${GYM_PROXY_SHARED_SECRET}";
+
+        proxy_connect_timeout 5s;
+        proxy_send_timeout    25s;
+        proxy_read_timeout    25s;
+        proxy_pass_request_headers on;
+    }
+
     location /api/ {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
@@ -126,18 +145,33 @@ server {
         proxy_set_header X-Proxy-Secret    "${GYM_PROXY_SHARED_SECRET}";
 
         proxy_connect_timeout 5s;
-        proxy_send_timeout    15s;
-        proxy_read_timeout    15s;
+        proxy_send_timeout    25s;
+        proxy_read_timeout    25s;
 
         # Preserve Spring's Set-Cookie, Retry-After, Cache-Control, and API security headers
         # without adding duplicate headers at the proxy layer.
         proxy_pass_request_headers on;
     }
 
+    # Long-term immutable caching for Vite content-hashed assets (repeat security headers
+    # because add_header in a nested/location block overrides parent directives).
+    location /assets/ {
+        try_files $uri =404;
+
+        add_header Cache-Control             "public, max-age=31536000, immutable" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options    "nosniff" always;
+        add_header X-Frame-Options           "DENY" always;
+        add_header Referrer-Policy           "no-referrer" always;
+        add_header Permissions-Policy        "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+        add_header Content-Security-Policy   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'" always;
+    }
+
     # Static SPA files and client-side fallback with strict CSP (no unsafe-inline / unsafe-eval).
     location / {
         try_files $uri $uri/ /index.html;
 
+        add_header Cache-Control             "no-cache" always;
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         add_header X-Content-Type-Options    "nosniff" always;
         add_header X-Frame-Options           "DENY" always;

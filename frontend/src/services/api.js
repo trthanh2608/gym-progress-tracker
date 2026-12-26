@@ -36,6 +36,13 @@ function createTimeoutError(message) {
   return error
 }
 
+function createRateLimitError(message) {
+  const error = new Error(message)
+  error.name = 'RateLimitError'
+  error.status = 429
+  return error
+}
+
 function resolveTimeoutMs(timeoutMs, fallback) {
   return Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : fallback
 }
@@ -160,7 +167,7 @@ async function apiFetch(url, options = {}) {
     }
     if (!csrfResponse.ok) {
       if (csrfResponse.status === 429) {
-        throw new Error(await buildRateLimitMessage(csrfResponse, 'Too many requests', checkCancelled))
+        throw createRateLimitError(await buildRateLimitMessage(csrfResponse, 'Too many requests', checkCancelled))
       }
       throw new Error('Unable to retrieve the security token. Please try again.')
     }
@@ -256,7 +263,7 @@ export async function getCurrentUser({ signal, timeoutMs } = {}) {
       })
       if (response.status === 401) return null
       if (response.status === 429) {
-        throw new Error(await buildRateLimitMessage(response, 'Too many requests', scope.checkCancelled))
+        throw createRateLimitError(await buildRateLimitMessage(response, 'Too many requests', scope.checkCancelled))
       }
       if (!response.ok) throw new Error(SESSION_CHECK_ERROR_MESSAGE)
       const user = await parseJsonSafely(response, scope.checkCancelled)
@@ -276,7 +283,7 @@ async function checkAuthResponse(
 ) {
   if (response.ok) return
   if (response.status === 429) {
-    throw new Error(await buildRateLimitMessage(response, rateLimitPrefix, checkCancelled))
+    throw createRateLimitError(await buildRateLimitMessage(response, rateLimitPrefix, checkCancelled))
   }
   if (response.status === 403) {
     throw new Error('Your session could not be verified. Please try again.')
@@ -365,11 +372,9 @@ export async function getExercises({ signal, timeoutMs } = {}) {
 
       if (!response.ok) {
         if (response.status === 429) {
-          throw new Error(await buildRateLimitMessage(response, 'Too many requests', scope.checkCancelled))
+          throw createRateLimitError(await buildRateLimitMessage(response, 'Too many requests', scope.checkCancelled))
         }
-        throw new Error(
-          `Failed to fetch exercises: ${response.status} ${response.statusText}`,
-        )
+        throw new Error('Unable to load exercises. Please try again.')
       }
 
       return parseJsonSafely(response, scope.checkCancelled)
@@ -380,7 +385,10 @@ export async function getExercises({ signal, timeoutMs } = {}) {
 async function checkWorkoutMutation(response, action, record, checkCancelled) {
   if (response.ok) return
   if (response.status === 429) {
-    throw new Error(await buildRateLimitMessage(response, 'Too many requests', checkCancelled))
+    throw createRateLimitError(await buildRateLimitMessage(response, 'Too many requests', checkCancelled))
+  }
+  if (response.status === 504) {
+    throw createTimeoutError(MUTATION_TIMEOUT_MESSAGE)
   }
   if (response.status === 400 || response.status === 422) {
     throw new Error(`Please check the ${record} values (weight >= 0, whole-number reps >= 1) and try again.`)
@@ -463,15 +471,15 @@ export async function getWorkoutHistory({ signal, timeoutMs } = {}) {
             return request.json(fallbackResponse)
           }
           if (fallbackResponse.status === 429) {
-            throw new Error(await buildRateLimitMessage(fallbackResponse, 'Too many requests', request.checkCancelled))
+            throw createRateLimitError(
+              await buildRateLimitMessage(fallbackResponse, 'Too many requests', request.checkCancelled),
+            )
           }
         }
         if (response.status === 429) {
-          throw new Error(await buildRateLimitMessage(response, 'Too many requests', request.checkCancelled))
+          throw createRateLimitError(await buildRateLimitMessage(response, 'Too many requests', request.checkCancelled))
         }
-        throw new Error(
-          `Failed to fetch workout history: ${response.status} ${response.statusText}`,
-        )
+        throw new Error('Unable to load workout history. Please try again.')
       }
 
       return request.json(response)
@@ -487,9 +495,9 @@ export async function getWorkoutLogs({ signal, timeoutMs } = {}) {
 
       if (!response.ok) {
         if (response.status === 429) {
-          throw new Error(await buildRateLimitMessage(response, 'Too many requests', request.checkCancelled))
+          throw createRateLimitError(await buildRateLimitMessage(response, 'Too many requests', request.checkCancelled))
         }
-        throw new Error(`Failed to fetch workout logs: ${response.status} ${response.statusText}`)
+        throw new Error('Unable to load workout logs. Please try again.')
       }
 
       return request.json(response)
@@ -505,11 +513,9 @@ export async function getBodyWeightLogs({ signal, timeoutMs } = {}) {
 
       if (!response.ok) {
         if (response.status === 429) {
-          throw new Error(await buildRateLimitMessage(response, 'Too many requests', request.checkCancelled))
+          throw createRateLimitError(await buildRateLimitMessage(response, 'Too many requests', request.checkCancelled))
         }
-        throw new Error(
-          `Failed to fetch body weight logs: ${response.status} ${response.statusText}`,
-        )
+        throw new Error('Unable to load body weight logs. Please try again.')
       }
 
       return request.json(response)
@@ -588,9 +594,9 @@ export async function getNutritionLogs({ signal, timeoutMs } = {}) {
 
       if (!response.ok) {
         if (response.status === 429) {
-          throw new Error(await buildRateLimitMessage(response, 'Too many requests', request.checkCancelled))
+          throw createRateLimitError(await buildRateLimitMessage(response, 'Too many requests', request.checkCancelled))
         }
-        throw new Error(`Failed to fetch nutrition logs: ${response.status} ${response.statusText}`)
+        throw new Error('Unable to load nutrition logs. Please try again.')
       }
 
       return request.json(response)
@@ -601,7 +607,10 @@ export async function getNutritionLogs({ signal, timeoutMs } = {}) {
 async function checkEntryMutation(response, action, record, checkCancelled) {
   if (response.ok) return
   if (response.status === 429) {
-    throw new Error(await buildRateLimitMessage(response, 'Too many requests', checkCancelled))
+    throw createRateLimitError(await buildRateLimitMessage(response, 'Too many requests', checkCancelled))
+  }
+  if (response.status === 504) {
+    throw createTimeoutError(MUTATION_TIMEOUT_MESSAGE)
   }
   if (response.status === 400 || response.status === 422) {
     throw new Error(`Check the ${record} date and values, then try again.`)
@@ -654,9 +663,9 @@ export async function getExerciseProgress(exerciseId, { signal, timeoutMs } = {}
 
       if (!response.ok) {
         if (response.status === 429) {
-          throw new Error(await buildRateLimitMessage(response, 'Too many requests', request.checkCancelled))
+          throw createRateLimitError(await buildRateLimitMessage(response, 'Too many requests', request.checkCancelled))
         }
-        throw new Error(`Failed to fetch exercise progress: ${response.status} ${response.statusText}`)
+        throw new Error('Unable to load exercise progress. Please try again.')
       }
 
       return request.json(response)

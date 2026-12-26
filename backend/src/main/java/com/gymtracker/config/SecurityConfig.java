@@ -7,9 +7,10 @@ import com.gymtracker.security.CorsProperties;
 import com.gymtracker.security.InMemoryAuthRateLimiter;
 import com.gymtracker.security.LoginAuthenticationProvider;
 import com.gymtracker.security.SecurityAuditLogger;
+import com.gymtracker.security.SecurityResponseWriter;
 import com.gymtracker.security.TrustedProxyFilter;
 import com.gymtracker.security.TrustedProxyProperties;
-import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.boot.cloud.CloudPlatform;
@@ -42,7 +43,6 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import java.io.IOException;
 import java.time.Clock;
 import java.util.List;
 
@@ -157,6 +157,7 @@ public class SecurityConfig {
                 .securityContext(context -> context.securityContextRepository(contextRepository)
                         .requireExplicitSave(true))
                 .authorizeHttpRequests(authorize -> authorize
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health/live", "/api/health/ready").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login",
@@ -178,7 +179,7 @@ public class SecurityConfig {
                             if (request.getRequestedSessionId() != null && !request.isRequestedSessionIdValid()) {
                                 auditLogger.sessionExpired(request);
                             }
-                            writeError(response, 401, "Authentication required");
+                            SecurityResponseWriter.writeJsonError(response, 401, "Authentication required");
                         })
                         .accessDeniedHandler((request, response, exception) -> {
                             if (exception instanceof CsrfException) {
@@ -186,7 +187,7 @@ public class SecurityConfig {
                             } else {
                                 auditLogger.accessDenied(request);
                             }
-                            writeError(response, 403, "Access denied or invalid CSRF token");
+                            SecurityResponseWriter.writeJsonError(response, 403, "Access denied or invalid CSRF token");
                         }))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -200,12 +201,5 @@ public class SecurityConfig {
                             response.setStatus(204);
                         }));
         return http.build();
-    }
-
-    private static void writeError(HttpServletResponse response, int status, String message) throws IOException {
-        response.setStatus(status);
-        response.setContentType("application/json");
-        response.getWriter().write("{\"status\":" + status + ",\"message\":\"" + message
-                + "\",\"error\":\"" + message + "\"}");
     }
 }

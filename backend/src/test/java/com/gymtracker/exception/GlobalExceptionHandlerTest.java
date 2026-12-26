@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -62,7 +63,7 @@ class GlobalExceptionHandlerTest {
     @Test
     void illegalArgumentExceptionReturnsSanitized400WithoutInternalMessage() throws Exception {
         String internalMessage = "org.hibernate.QueryException: secret_internal_column at /srv/db";
-        when(workoutLogService.getAllWorkoutLogs()).thenThrow(new IllegalArgumentException(internalMessage));
+        when(workoutLogService.getAllWorkoutLogs(any(), any(), any())).thenThrow(new IllegalArgumentException(internalMessage));
 
         MvcResult result = mvc.perform(get("/api/workout-logs").with(sessionUser(USER)))
                 .andExpect(status().isBadRequest())
@@ -96,7 +97,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void customExceptionsAndKnownValidationMappingsRemainIntact() throws Exception {
-        when(workoutLogService.getAllWorkoutLogs())
+        when(workoutLogService.getAllWorkoutLogs(any(), any(), any()))
                 .thenThrow(new BadRequestException("Weight must be a finite number greater than or equal to 0"))
                 .thenThrow(new ResourceNotFoundException("Workout log not found"))
                 .thenThrow(new ConflictException("Workout cannot be deleted while dependent records exist"))
@@ -159,7 +160,7 @@ class GlobalExceptionHandlerTest {
                         "{\"status\":401,\"message\":\"Authentication required\",\"error\":\"Authentication required\"}",
                         true));
 
-        when(workoutLogService.getAllWorkoutLogs())
+        when(workoutLogService.getAllWorkoutLogs(any(), any(), any()))
                 .thenThrow(new AuthenticationCredentialsNotFoundException("Missing session principal"));
 
         mvc.perform(get("/api/workout-logs").with(sessionUser(USER)))
@@ -232,12 +233,19 @@ class GlobalExceptionHandlerTest {
         //    suppress sensitive error attributes (message, trace, exception).
         // 3. This does NOT prove that a real Servlet /error dispatch passes through the full SecurityFilterChain.
         RuntimeException internalFailure = new RuntimeException("jdbc:mysql://internal-host/secret_schema leak");
-        when(workoutLogService.getAllWorkoutLogs()).thenThrow(internalFailure);
+        when(workoutLogService.getAllWorkoutLogs(any(), any(), any())).thenThrow(internalFailure);
 
-        ServletException thrown = assertThrows(ServletException.class,
-                () -> mvc.perform(get("/api/workout-logs").with(sessionUser(USER))));
-        assertInstanceOf(RuntimeException.class, thrown.getCause());
-        assertEquals(internalFailure.getMessage(), thrown.getCause().getMessage());
+        MvcResult result = mvc.perform(get("/api/workout-logs").with(sessionUser(USER)))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().json(
+                        "{\"status\":500,\"message\":\"An unexpected error occurred\","
+                                + "\"error\":\"An unexpected error occurred\"}",
+                        true))
+                .andReturn();
+        String responseBody = result.getResponse().getContentAsString();
+        assertFalse(responseBody.contains("jdbc:mysql"));
+        assertFalse(responseBody.contains("secret_schema"));
+        assertFalse(responseBody.contains("RuntimeException"));
 
         List<PropertySource<?>> loaded = new YamlPropertySourceLoader()
                 .load("application-private-prod", new ClassPathResource("application-private-prod.yml"));

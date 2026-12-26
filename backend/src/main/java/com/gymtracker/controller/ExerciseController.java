@@ -1,21 +1,20 @@
 package com.gymtracker.controller;
 
-import com.gymtracker.model.Exercise;
+import com.gymtracker.dto.ExerciseProgressDto;
+import com.gymtracker.dto.ExerciseResponse;
+import com.gymtracker.exception.ResourceNotFoundException;
 import com.gymtracker.service.ExerciseService;
 import com.gymtracker.service.ExerciseSetService;
-import com.gymtracker.dto.ExerciseProgressDto;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.List;
-import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/exercises")
@@ -30,41 +29,26 @@ public class ExerciseController {
     }
 
     @GetMapping
-    public List<Exercise> getAllExercises() {
-        return exerciseService.getAllExercises();
+    public List<ExerciseResponse> getAllExercises() {
+        return exerciseService.getAllExercises().stream()
+                .map(ExerciseResponse::from)
+                .toList();
     }
 
     @GetMapping("/{id}")
-    public Optional<Exercise> getExerciseById(@PathVariable Long id) {
-        return exerciseService.getExerciseById(id);
-    }
-
-    @PostMapping
-    public Exercise createExercise(@RequestBody Exercise exercise) {
-        return exerciseService.createExercise(exercise);
-    }
-
-    @PutMapping("/{id}")
-    public ResponseEntity<Exercise> updateExercise(@PathVariable Long id, @RequestBody Exercise exercise) {
-        Optional<Exercise> updatedExercise = exerciseService.updateExercise(id, exercise);
-        if (updatedExercise.isPresent()) {
-            return ResponseEntity.ok(updatedExercise.get());
-        }
-        return ResponseEntity.notFound().build();
-    }
-
-    @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteExercise(@PathVariable Long id) {
-        boolean deleted = exerciseService.deleteExercise(id);
-        if (deleted) {
-            return ResponseEntity.noContent().build();
-        }
-        return ResponseEntity.notFound().build();
+    public ExerciseResponse getExerciseById(@PathVariable Long id) {
+        return exerciseService.getExerciseById(id)
+                .map(ExerciseResponse::from)
+                .orElseThrow(() -> new ResourceNotFoundException("Exercise not found"));
     }
 
     @GetMapping("/{id}/progress")
-    public ResponseEntity<List<ExerciseProgressDto>> getExerciseProgress(@PathVariable("id") Long exerciseId) {
-        List<ExerciseProgressDto> progress = exerciseSetService.getProgressByExerciseId(exerciseId);
+    public ResponseEntity<List<ExerciseProgressDto>> getExerciseProgress(
+            @PathVariable("id") Long exerciseId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer limit) {
+        List<ExerciseProgressDto> progress = exerciseSetService.getProgressByExerciseId(exerciseId, from, to, limit);
         return ResponseEntity.ok(progress);
     }
 }

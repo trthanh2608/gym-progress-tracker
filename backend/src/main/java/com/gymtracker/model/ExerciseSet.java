@@ -1,9 +1,11 @@
 package com.gymtracker.model;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
@@ -11,14 +13,16 @@ import jakarta.persistence.Table;
  * ExerciseSet JPA Entity representing one specific set performed during a WorkoutLog.
  */
 @Entity
-@Table(name = "exercise_sets")
+@Table(name = "exercise_sets", indexes = {
+        @Index(name = "idx_exercise_sets_workout_set", columnList = "workout_log_id, set_number")
+})
 public class ExerciseSet {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     private WorkoutLog workoutLog;
 
     private Integer setNumber;

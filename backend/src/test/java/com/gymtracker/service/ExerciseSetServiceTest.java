@@ -104,7 +104,7 @@ class ExerciseSetServiceTest {
         exerciseSetService.updateExerciseSet(50L, update);
 
         InOrder order = inOrder(exerciseSetRepository, workoutLogRepository);
-        order.verify(exerciseSetRepository).findByIdAndWorkoutLog_User_Id(50L, OWNER.id());
+        order.verify(exerciseSetRepository).findOwnedWorkoutLogId(50L, OWNER.id());
         order.verify(workoutLogRepository).findOwnedForUpdate(10L, OWNER.id());
         order.verify(exerciseSetRepository).findOwnedForUpdate(50L, OWNER.id());
         order.verify(exerciseSetRepository).existsByWorkoutLog_IdAndSetNumberAndIdNot(10L, 2, 50L);
@@ -130,19 +130,24 @@ class ExerciseSetServiceTest {
     }
 
     static Stream<Arguments> invalidUpdates() {
-        String invalidWeight = "Weight must be a finite number greater than or equal to 0";
+        String invalidWeight = "Weight must be a finite number between 0 and 2000";
+        String invalidReps = "Reps must be between 1 and 10000";
+        String invalidSetNumber = "Set number must be between 1 and 1000";
         return Stream.of(
-                Arguments.of(null, 8, 2, "Weight is required"),
+                Arguments.of(null, 8, 2, invalidWeight),
                 Arguments.of(-0.5, 8, 2, invalidWeight),
+                Arguments.of(2000.5, 8, 2, invalidWeight),
                 Arguments.of(Double.NaN, 8, 2, invalidWeight),
                 Arguments.of(Double.POSITIVE_INFINITY, 8, 2, invalidWeight),
                 Arguments.of(Double.NEGATIVE_INFINITY, 8, 2, invalidWeight),
-                Arguments.of(23.5, null, 2, "Reps is required"),
-                Arguments.of(23.5, 0, 2, "Reps must be greater than 0"),
-                Arguments.of(23.5, -1, 2, "Reps must be greater than 0"),
+                Arguments.of(23.5, null, 2, invalidReps),
+                Arguments.of(23.5, 0, 2, invalidReps),
+                Arguments.of(23.5, -1, 2, invalidReps),
+                Arguments.of(23.5, 10001, 2, invalidReps),
                 Arguments.of(23.5, 8, null, "Set number is required"),
-                Arguments.of(23.5, 8, 0, "Set number must be greater than 0"),
-                Arguments.of(23.5, 8, -1, "Set number must be greater than 0")
+                Arguments.of(23.5, 8, 0, invalidSetNumber),
+                Arguments.of(23.5, 8, -1, invalidSetNumber),
+                Arguments.of(23.5, 8, 1001, invalidSetNumber)
         );
     }
 
@@ -159,7 +164,7 @@ class ExerciseSetServiceTest {
 
     @Test
     void updateExerciseSet_nonexistentSet_returnsNotFoundWithoutSaving() {
-        when(exerciseSetRepository.findByIdAndWorkoutLog_User_Id(404L, OWNER.id())).thenReturn(Optional.empty());
+        when(exerciseSetRepository.findOwnedWorkoutLogId(404L, OWNER.id())).thenReturn(Optional.empty());
 
         ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class,
                 () -> exerciseSetService.updateExerciseSet(404L, new ExerciseSetUpdateRequest(2, 23.5, 8)));
@@ -171,7 +176,7 @@ class ExerciseSetServiceTest {
 
     @Test
     void updateExerciseSet_childDeletedWhileWaitingForParentLock_returnsNotFoundWithoutSaving() {
-        when(exerciseSetRepository.findByIdAndWorkoutLog_User_Id(50L, OWNER.id())).thenReturn(Optional.of(existingSet));
+        when(exerciseSetRepository.findOwnedWorkoutLogId(50L, OWNER.id())).thenReturn(Optional.of(10L));
         when(workoutLogRepository.findOwnedForUpdate(10L, OWNER.id())).thenReturn(Optional.of(originalWorkoutLog));
         when(exerciseSetRepository.findOwnedForUpdate(50L, OWNER.id())).thenReturn(Optional.empty());
 
@@ -246,7 +251,7 @@ class ExerciseSetServiceTest {
         exerciseSetService.deleteExerciseSet(50L);
 
         InOrder order = inOrder(exerciseSetRepository, workoutLogRepository);
-        order.verify(exerciseSetRepository).findByIdAndWorkoutLog_User_Id(50L, OWNER.id());
+        order.verify(exerciseSetRepository).findOwnedWorkoutLogId(50L, OWNER.id());
         order.verify(workoutLogRepository).findOwnedForUpdate(10L, OWNER.id());
         order.verify(exerciseSetRepository).findOwnedForUpdate(50L, OWNER.id());
         order.verify(exerciseSetRepository).delete(existingSet);
@@ -282,7 +287,7 @@ class ExerciseSetServiceTest {
     }
 
     private void stubParentFirstLock(Long setId, WorkoutLog workout, ExerciseSet set) {
-        when(exerciseSetRepository.findByIdAndWorkoutLog_User_Id(setId, OWNER.id())).thenReturn(Optional.of(set));
+        when(exerciseSetRepository.findOwnedWorkoutLogId(setId, OWNER.id())).thenReturn(Optional.of(workout.getId()));
         when(workoutLogRepository.findOwnedForUpdate(workout.getId(), OWNER.id())).thenReturn(Optional.of(workout));
         when(exerciseSetRepository.findOwnedForUpdate(setId, OWNER.id())).thenReturn(Optional.of(set));
     }

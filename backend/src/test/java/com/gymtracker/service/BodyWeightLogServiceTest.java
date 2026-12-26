@@ -57,9 +57,9 @@ class BodyWeightLogServiceTest {
     void listUsesSessionOwnerAndDescendingDateQuery() {
         List<BodyWeightLog> records = List.of(new BodyWeightLog(10L, owner, DATE, 59.5),
                 new BodyWeightLog(11L, owner, DATE.minusDays(1), 60.0));
-        when(logs.findByUser_IdOrderByLogDateDesc(41L)).thenReturn(records);
+        when(logs.findOwnedFiltered(eq(41L), isNull(), isNull(), any())).thenReturn(records);
         assertEquals(records, service.getAllBodyWeightLogs());
-        verify(logs).findByUser_IdOrderByLogDateDesc(41L);
+        verify(logs).findOwnedFiltered(eq(41L), isNull(), isNull(), any());
         verify(logs, never()).findAll();
     }
 

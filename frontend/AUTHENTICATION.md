@@ -14,7 +14,7 @@ The application gates all tracker views behind confirmed server session state in
 - **No client secret storage**: Passwords, session IDs, and CSRF tokens are **never** stored in `localStorage` or `sessionStorage`.
 - **Account isolation on mount/unmount**: When authenticated, `App` renders `<Tracker key={session.user.id} ... />`, which mounts five shared `useTrackerCollection` stores (`exercises`, `workouts`, `workoutHistory`, `bodyWeights`, `nutrition`). Signing out or expiring unmounts `Tracker` completely so cached records cannot leak to a subsequent account.
 - **UI & validation modules**:
-  - `src/components/Login.jsx` & `src/components/Register.jsx` (shared inputs via `src/components/AuthField.jsx`, sign-out action via `src/components/Header.jsx`)
+  - `src/components/Login.jsx` & `src/components/Register.jsx` (shared inputs via `src/components/AuthField.jsx`, sign-out action via `src/components/AppShell.jsx`)
   - `src/utils/authValidation.js` (client input validation matching backend limits)
   - `src/services/api.js` (cookie/CSRF transport, request scoping, error normalization)
 
@@ -100,7 +100,7 @@ sequenceDiagram
 
 ## 6. Logout Flow
 
-- `Header` triggers `handleLogout` in `src/App.jsx`, guarded by `logoutInFlight` ref.
+- `AppShell` triggers `handleLogout` in `src/App.jsx`, guarded by `logoutInFlight` ref.
 - `logout()` retrieves a fresh CSRF token, sends `POST /api/auth/logout`, and expects `204 No Content` without attempting JSON parsing.
 - Only after `logout()` succeeds:
   - Clears any section hash (`window.history.replaceState(...)`) so a subsequent user on the same browser opens `#overview` rather than the previous user's active tab.
@@ -113,11 +113,12 @@ sequenceDiagram
 
 When a user is authenticated, `handleAuthenticated` starts a scoped `trackerSession` via `startTrackerSession(onExpired)` (aborting any prior scope's `AbortController`):
 
-- All private tracker reads and mutations (`getWorkoutLogs`, `getWorkoutHistory`, `getExerciseProgress`, `getNutritionLogs`, `getBodyWeightLogs`, and their create/update/delete calls) run through `privateRequest(callerSignal)`:
-  1. `privateRequest` captures the current `trackerSession` reference once when the request starts, and combines that session's `AbortController` signal with `callerSignal` using `AbortSignal.any` when both are present.
-  2. In `privateRequest.fetch`, a `finally` block calls `signal?.throwIfAborted()` after `apiFetch` settles; if the response is HTTP `401`, it also verifies `session && trackerSession === session` before clearing `trackerSession`, aborting `session.controller`, calling `session.onExpired()`, and calling `signal.throwIfAborted()`.
-  3. In `privateRequest.json`, a `finally` block calls `signal?.throwIfAborted()` again after `response.json()` resolves before returning parsed data to callers.
+- All private tracker reads and mutations (`getWorkoutLogs`, `getWorkoutHistory`, `getExerciseProgress`, `getNutritionLogs`, `getBodyWeightLogs`, and their create/update/delete calls) run through `runPrivateRequest({ signal: callerSignal, timeoutMs, fallbackTimeoutMs, timeoutMessage }, runner)`:
+  1. `runPrivateRequest` captures the current `trackerSession` reference once when the request starts, combines that session's `AbortController` signal with `callerSignal` using `AbortSignal.any` when both are present, and wraps it with `createRequestScope(...)` enforcing `DEFAULT_READ_TIMEOUT_MS` (`15_000` ms) for reads and `DEFAULT_MUTATION_TIMEOUT_MS` (`20_000` ms) for mutations.
+  2. In `request.fetch`, `apiFetch` calls `scope.checkCancelled()` in a `finally` block (preserving timeout vs. caller/session abort precedence); if the response is HTTP `401`, it verifies `session && trackerSession === session` before clearing `trackerSession`, aborting `session.controller`, calling `session.onExpired()`, and calling `scope.checkCancelled()`.
+  3. In `request.json`, `parseJsonSafely` calls `scope.checkCancelled()` again after `response.json()` settles before returning parsed data to callers.
   4. Because `startTrackerSession`, logout, and expiration abort the captured session's signal—and `401` handling verifies `trackerSession === session`—stale responses or delayed JSON reads are discarded even if an underlying `fetch` call does not stop immediately upon abort.
+  5. HTTP `504` on mutations throws the same ambiguous `TimeoutError` guidance as a client-side mutation timeout, and HTTP `429` throws a tagged `RateLimitError` preserved by startup session checks.
 - When `onExpired()` runs, `App` unmounts `Tracker` and returns to `Login` with `"Your session has expired. Please sign in again."` **while preserving the current URL hash** (`#workouts`, `#nutrition`, etc.) so re-authentication returns the user to the same section.
 - Failures on `/api/auth/me`, `/api/auth/login`, `/api/auth/register`, or public `/api/exercises` reads do **not** trigger `onExpired()`. Temporary CSRF fetch failures and offline network errors also keep the active tracker session mounted.
 

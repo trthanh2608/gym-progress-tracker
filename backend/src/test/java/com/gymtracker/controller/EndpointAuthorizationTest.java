@@ -8,7 +8,6 @@ import com.gymtracker.service.BodyWeightLogService;
 import com.gymtracker.service.ExerciseService;
 import com.gymtracker.service.ExerciseSetService;
 import com.gymtracker.service.NutritionLogService;
-import com.gymtracker.service.UserService;
 import com.gymtracker.service.WorkoutLogService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,8 +33,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** Real controllers and security filters; mocked services keep these tests independent of MySQL. */
-@WebMvcTest({WorkoutLogController.class, ExerciseSetController.class, NutritionLogController.class,
-        BodyWeightLogController.class, ExerciseController.class, UserController.class})
+@WebMvcTest(
+        controllers = {WorkoutLogController.class, ExerciseSetController.class, NutritionLogController.class,
+                BodyWeightLogController.class, ExerciseController.class},
+        properties = "gym.security.cors.allowed-origins=http://localhost:5173")
 @Import(SecurityConfig.class)
 class EndpointAuthorizationTest {
 
@@ -46,7 +47,6 @@ class EndpointAuthorizationTest {
     @MockitoBean private NutritionLogService nutrition;
     @MockitoBean private BodyWeightLogService weights;
     @MockitoBean private ExerciseService exercises;
-    @MockitoBean private UserService users;
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -63,11 +63,17 @@ class EndpointAuthorizationTest {
                 .andExpect(header().doesNotExist("Location"))
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.message").value("Authentication required"));
-        verifyNoInteractions(workouts, sets, nutrition, weights, exercises, users);
+        verifyNoInteractions(workouts, sets, nutrition, weights, exercises);
 
-        // Nutrition now projects an entity to an explicit response DTO.
+        // Controllers project entities to explicit response DTOs.
         if (path.equals("/api/nutrition-logs/1")) {
             when(nutrition.getNutritionLogById(1L)).thenReturn(new NutritionLog());
+        } else if (path.equals("/api/body-weight-logs/1")) {
+            when(weights.getBodyWeightLogById(1L)).thenReturn(new com.gymtracker.model.BodyWeightLog());
+        } else if (path.equals("/api/workout-logs/1")) {
+            when(workouts.getWorkoutLogById(1L)).thenReturn(new com.gymtracker.model.WorkoutLog());
+        } else if (path.equals("/api/exercise-sets/1")) {
+            when(sets.getExerciseSetById(1L)).thenReturn(new com.gymtracker.model.ExerciseSet());
         }
         mvc.perform(get(path).with(sessionUser())).andExpect(status().isOk());
     }
@@ -132,7 +138,6 @@ class EndpointAuthorizationTest {
     void ordinaryUsersCannotBrowseUserDirectory(String path) throws Exception {
         mvc.perform(get(path).with(sessionUser())).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
-        verifyNoInteractions(users);
     }
 
     @ParameterizedTest
@@ -143,7 +148,7 @@ class EndpointAuthorizationTest {
     void unmatchedPathsAreDeniedByDefault(String path) throws Exception {
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
         mvc.perform(get(path).with(sessionUser())).andExpect(status().isForbidden());
-        verifyNoInteractions(workouts, sets, nutrition, weights, exercises, users);
+        verifyNoInteractions(workouts, sets, nutrition, weights, exercises);
     }
 
     @ParameterizedTest

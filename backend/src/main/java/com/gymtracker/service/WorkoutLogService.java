@@ -14,16 +14,14 @@ import com.gymtracker.repository.ExerciseRepository;
 import com.gymtracker.repository.ExerciseSetRepository;
 import com.gymtracker.repository.UserRepository;
 import com.gymtracker.repository.WorkoutLogRepository;
-import com.gymtracker.security.SessionUser;
+import com.gymtracker.security.SecurityUtils;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -48,52 +46,60 @@ public class WorkoutLogService {
     }
 
     public List<WorkoutLog> getAllWorkoutLogs() {
-        return workoutLogRepository.findByUser_Id(currentUserId());
+        return getAllWorkoutLogs(null, null, null);
+    }
+
+    public List<WorkoutLog> getAllWorkoutLogs(LocalDate from, LocalDate to, Integer limit) {
+        ValidationBounds.validateDateRange(from, to);
+        Pageable pageable = ValidationBounds.resolveListPageable(limit);
+        return workoutLogRepository.findOwnedFiltered(SecurityUtils.requireCurrentUserId(), from, to, pageable);
     }
 
     public WorkoutLog getWorkoutLogById(Long id) {
-        return workoutLogRepository.findByIdAndUser_Id(id, currentUserId())
+        return workoutLogRepository.findByIdAndUser_Id(id, SecurityUtils.requireCurrentUserId())
                 .orElseThrow(this::notFound);
     }
 
     @Transactional
     public WorkoutResponse submitWorkout(WorkoutLogRequest request) {
-        Long userId = currentUserId();
+        Long userId = SecurityUtils.requireCurrentUserId();
         if (request == null) throw new BadRequestException("Request body cannot be null");
         validateParent(request.getExerciseId(), request.getWorkoutDate());
-        if (request.getWeight() == null || !Double.isFinite(request.getWeight()) || request.getWeight() < 0) {
-            throw new BadRequestException("Weight must be a finite number greater than or equal to 0");
-        }
-        if (request.getReps() == null || request.getReps() <= 0) {
-            throw new BadRequestException("Reps must be greater than 0");
-        }
+        ValidationBounds.validateWorkoutWeight(request.getWeight());
+        ValidationBounds.validateReps(request.getReps());
         User owner = userRepository.findById(userId)
                 .orElseThrow(() -> new AuthenticationCredentialsNotFoundException("Authentication required"));
         Exercise exercise = findExercise(request.getExerciseId());
         WorkoutLog savedWorkout = workoutLogRepository.save(new WorkoutLog(owner, exercise, request.getWorkoutDate()));
-        ExerciseSet savedSet = exerciseSetRepository.save(new ExerciseSet(savedWorkout, 1, request.getWeight(), request.getReps()));
+        ExerciseSet savedSet = exerciseSetRepository.save(
+                new ExerciseSet(savedWorkout, 1, request.getWeight(), request.getReps()));
         return new WorkoutResponse(savedWorkout, savedSet);
     }
 
     public List<WorkoutResponse> getWorkoutHistory() {
-        Long userId = currentUserId();
-        List<WorkoutLog> ownedWorkouts = workoutLogRepository.findByUser_Id(userId);
-        List<ExerciseSet> ownedSets = exerciseSetRepository.findByWorkoutLog_User_Id(userId);
+        return getWorkoutHistory(null, null, null);
+    }
 
-        Comparator<ExerciseSet> setOrder = Comparator
-                .comparing(ExerciseSet::getSetNumber, Comparator.nullsLast(Comparator.naturalOrder()))
-                .thenComparing(ExerciseSet::getId, Comparator.nullsLast(Comparator.naturalOrder()));
-
-        Map<Long, List<ExerciseSet>> setsByWorkoutId = ownedSets.stream()
-                .filter(set -> set.getWorkoutLog() != null && set.getWorkoutLog().getId() != null)
-                .sorted(setOrder)
-                .collect(Collectors.groupingBy(set -> set.getWorkoutLog().getId()));
+    public List<WorkoutResponse> getWorkoutHistory(LocalDate from, LocalDate to, Integer limit) {
+        Long userId = SecurityUtils.requireCurrentUserId();
+        ValidationBounds.validateDateRange(from, to);
+        Pageable pageable = ValidationBounds.resolveListPageable(limit);
+        List<WorkoutLog> ownedWorkouts = workoutLogRepository.findOwnedFiltered(userId, from, to, pageable);
+        if (ownedWorkouts.isEmpty()) {
+            return List.of();
+        }
+        List<Long> workoutIds = ownedWorkouts.stream()
+                .map(WorkoutLog::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<Long, List<ExerciseSet>> setsByWorkoutId = workoutIds.isEmpty()
+                ? Map.of()
+                : exerciseSetRepository.findByWorkoutLog_IdInOrderBySetNumberAscIdAsc(workoutIds).stream()
+                        .filter(set -> set.getWorkoutLog() != null && set.getWorkoutLog().getId() != null)
+                        .collect(Collectors.groupingBy(set -> set.getWorkoutLog().getId()));
 
         return ownedWorkouts.stream()
                 .map(workout -> new WorkoutResponse(workout, setsByWorkoutId.getOrDefault(workout.getId(), List.of())))
-                .sorted(Comparator
-                        .comparing(WorkoutResponse::getWorkoutDate, Comparator.nullsLast(Comparator.reverseOrder()))
-                        .thenComparing(WorkoutResponse::getId, Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
     }
 
@@ -129,7 +135,8 @@ public class WorkoutLogService {
     }
 
     private WorkoutLog findOwnedForUpdate(Long id) {
-        return workoutLogRepository.findOwnedForUpdate(id, currentUserId()).orElseThrow(this::notFound);
+        return workoutLogRepository.findOwnedForUpdate(id, SecurityUtils.requireCurrentUserId())
+                .orElseThrow(this::notFound);
     }
 
     private ResourceNotFoundException notFound() {
@@ -143,15 +150,6 @@ public class WorkoutLogService {
 
     private void validateParent(Long exerciseId, LocalDate date) {
         if (exerciseId == null || exerciseId <= 0) throw new BadRequestException("A positive exercise ID is required");
-        if (date == null) throw new BadRequestException("Workout date is required");
-    }
-
-    private Long currentUserId() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()
-                || !(authentication.getPrincipal() instanceof SessionUser user) || user.id() == null) {
-            throw new AuthenticationCredentialsNotFoundException("Authentication required");
-        }
-        return user.id();
+        ValidationBounds.validateDate(date, "Workout date");
     }
 }

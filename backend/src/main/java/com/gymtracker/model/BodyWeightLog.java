@@ -2,9 +2,11 @@ package com.gymtracker.model;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
@@ -13,14 +15,16 @@ import java.time.LocalDate;
  * BodyWeightLog JPA Entity representing a user's body weight record for a specific date.
  */
 @Entity
-@Table(name = "body_weight_logs")
+@Table(name = "body_weight_logs", indexes = {
+        @Index(name = "idx_body_weight_logs_user_date", columnList = "user_id, log_date")
+})
 public class BodyWeightLog {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     private User user;
 
     @JsonAlias({"measurementDate", "date"})

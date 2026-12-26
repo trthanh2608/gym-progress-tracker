@@ -7,13 +7,13 @@ import com.gymtracker.model.NutritionLog;
 import com.gymtracker.model.User;
 import com.gymtracker.repository.NutritionLogRepository;
 import com.gymtracker.repository.UserRepository;
-import com.gymtracker.security.SessionUser;
+import com.gymtracker.security.SecurityUtils;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Service
@@ -29,16 +29,22 @@ public class NutritionLogService {
     }
 
     public List<NutritionLog> getAllNutritionLogs() {
-        return nutritionLogRepository.findByUser_IdOrderByLogDateDesc(currentUserId());
+        return getAllNutritionLogs(null, null, null);
+    }
+
+    public List<NutritionLog> getAllNutritionLogs(LocalDate from, LocalDate to, Integer limit) {
+        ValidationBounds.validateDateRange(from, to);
+        Pageable pageable = ValidationBounds.resolveListPageable(limit);
+        return nutritionLogRepository.findOwnedFiltered(SecurityUtils.requireCurrentUserId(), from, to, pageable);
     }
 
     public NutritionLog getNutritionLogById(Long id) {
-        return findOwnedLog(id, currentUserId());
+        return findOwnedLog(id, SecurityUtils.requireCurrentUserId());
     }
 
     @Transactional
     public NutritionLog createNutritionLog(NutritionLogRequest request) {
-        Long userId = currentUserId();
+        Long userId = SecurityUtils.requireCurrentUserId();
         validate(request);
         User owner = userRepository.findById(userId)
                 .orElseThrow(() -> new AuthenticationCredentialsNotFoundException("Authentication required"));
@@ -49,7 +55,7 @@ public class NutritionLogService {
 
     @Transactional
     public NutritionLog updateNutritionLog(Long id, NutritionLogRequest request) {
-        NutritionLog existing = findOwnedLog(id, currentUserId());
+        NutritionLog existing = findOwnedLog(id, SecurityUtils.requireCurrentUserId());
         validate(request);
         existing.setLogDate(request.getLogDate());
         existing.setCalories(request.getCalories());
@@ -61,7 +67,7 @@ public class NutritionLogService {
 
     @Transactional
     public void deleteNutritionLog(Long id) {
-        NutritionLog existing = findOwnedLog(id, currentUserId());
+        NutritionLog existing = findOwnedLog(id, SecurityUtils.requireCurrentUserId());
         nutritionLogRepository.delete(existing);
     }
 
@@ -71,31 +77,14 @@ public class NutritionLogService {
                 .orElseThrow(() -> new ResourceNotFoundException("Nutrition log not found"));
     }
 
-    private Long currentUserId() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()
-                || !(authentication.getPrincipal() instanceof SessionUser user) || user.id() == null) {
-            throw new AuthenticationCredentialsNotFoundException("Authentication required");
-        }
-        return user.id();
-    }
-
     private void validate(NutritionLogRequest request) {
         if (request == null) {
             throw new BadRequestException("Request body cannot be null");
         }
-        if (request.getLogDate() == null) {
-            throw new BadRequestException("Log date is required");
-        }
-        validateNutrient(request.getCalories(), "Calories");
-        validateNutrient(request.getProtein(), "Protein");
-        validateNutrient(request.getCarbs(), "Carbs");
-        validateNutrient(request.getFat(), "Fat");
-    }
-
-    private void validateNutrient(Double value, String field) {
-        if (value == null || !Double.isFinite(value) || value < 0) {
-            throw new BadRequestException(field + " must be a finite number greater than or equal to 0");
-        }
+        ValidationBounds.validateDate(request.getLogDate(), "Log date");
+        ValidationBounds.validateNutrient(request.getCalories(), "Calories", ValidationBounds.MAX_CALORIES);
+        ValidationBounds.validateNutrient(request.getProtein(), "Protein", ValidationBounds.MAX_MACRO_GRAMS);
+        ValidationBounds.validateNutrient(request.getCarbs(), "Carbs", ValidationBounds.MAX_MACRO_GRAMS);
+        ValidationBounds.validateNutrient(request.getFat(), "Fat", ValidationBounds.MAX_MACRO_GRAMS);
     }
 }

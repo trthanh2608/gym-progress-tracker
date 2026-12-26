@@ -41,9 +41,13 @@ function TrendPlot({ trend }) {
   if (!layout) return null
 
   const { axisWidth, plotWidth, height, plotTop, plotBottom, markers, dateTicks, weightTicks } = layout
-  const activeIndex = hoveredIndex ?? focusedIndex ?? selectedIndex
+  const clampIndex = (idx) => (idx != null && idx < markers.length ? idx : null)
+  const safeHovered = clampIndex(hoveredIndex)
+  const safeFocused = clampIndex(focusedIndex)
+  const safeSelected = clampIndex(selectedIndex)
+  const activeIndex = safeHovered ?? safeFocused ?? safeSelected
   const active = markers[activeIndex]
-  const tabStop = focusedIndex ?? selectedIndex ?? markers.length - 1
+  const tabStop = safeFocused ?? safeSelected ?? markers.length - 1
   const scrolls = width > 0 && plotWidth + axisWidth > width
   const polylinePoints = markers.length > 1
     ? markers.map((point) => `${point.x},${point.y}`).join(' ')
@@ -276,7 +280,7 @@ export default function BodyWeightTrendChart({ bodyWeights, trend: providedTrend
               ? `1 dated measurement on ${trend.latest.date}: ${trend.latest.weight} kg.`
               : `Recorded from ${trend.earliest.date} (${trend.earliest.weight} kg) to ${trend.latest.date} (${trend.latest.weight} kg), range ${trend.minWeight} to ${trend.maxWeight} kg (${deltaLabel}).`}
           </p>
-          <TrendPlot key={trend.points.map((p) => `${p.day}:${p.weight}`).join(',')} trend={trend} />
+          <TrendPlot trend={trend} />
         </>
       )}
     </section>

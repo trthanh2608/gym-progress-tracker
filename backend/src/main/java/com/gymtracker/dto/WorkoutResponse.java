@@ -1,23 +1,21 @@
 package com.gymtracker.dto;
 
-import com.gymtracker.model.Exercise;
 import com.gymtracker.model.ExerciseSet;
-import com.gymtracker.model.User;
 import com.gymtracker.model.WorkoutLog;
 
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 
+/**
+ * Flattened workout history/submission response without nested User or duplicate JPA entity graphs.
+ */
 public class WorkoutResponse {
 
     private Long id;
-    private User user;
-    private Exercise exercise;
+    private ExerciseResponse exercise;
     private LocalDate workoutDate;
-    private ExerciseSet exerciseSet;
-    private WorkoutLog workoutLog;
-    private List<ExerciseSet> sets;
+    private List<ExerciseSetResponse> sets;
     private Integer setNumber;
     private Long exerciseSetId;
     private Double weight;
@@ -31,22 +29,19 @@ public class WorkoutResponse {
     }
 
     public WorkoutResponse(WorkoutLog workoutLog, List<ExerciseSet> workoutSets) {
-        this.workoutLog = workoutLog;
         if (workoutLog != null) {
             this.id = workoutLog.getId();
-            this.user = workoutLog.getUser();
-            this.exercise = workoutLog.getExercise();
+            this.exercise = ExerciseResponse.from(workoutLog.getExercise());
             this.workoutDate = workoutLog.getWorkoutDate();
         }
         List<ExerciseSet> safeSets = workoutSets == null ? List.of() : List.copyOf(workoutSets);
-        this.sets = safeSets;
+        this.sets = safeSets.stream().map(ExerciseSetResponse::from).toList();
         if (!safeSets.isEmpty()) {
             ExerciseSet first = safeSets.get(0);
-            this.exerciseSet = first;
             if (this.id == null) {
                 this.id = first.getId();
             }
-            // Save the unique ID of the first set for legacy callers, while exposing all sets in sets[].
+            // Keep the first set summary at top level for existing callers while exposing all sets in sets[].
             this.exerciseSetId = first.getId();
             this.setNumber = first.getSetNumber();
             this.weight = first.getWeight();
@@ -55,7 +50,7 @@ public class WorkoutResponse {
     }
 
     public String getExerciseName() {
-        return exercise != null ? exercise.getName() : null;
+        return exercise != null ? exercise.name() : null;
     }
 
     public Long getId() {
@@ -66,19 +61,11 @@ public class WorkoutResponse {
         this.id = id;
     }
 
-    public User getUser() {
-        return user;
-    }
-
-    public void setUser(User user) {
-        this.user = user;
-    }
-
-    public Exercise getExercise() {
+    public ExerciseResponse getExercise() {
         return exercise;
     }
 
-    public void setExercise(Exercise exercise) {
+    public void setExercise(ExerciseResponse exercise) {
         this.exercise = exercise;
     }
 
@@ -90,27 +77,11 @@ public class WorkoutResponse {
         this.workoutDate = workoutDate;
     }
 
-    public ExerciseSet getExerciseSet() {
-        return exerciseSet;
-    }
-
-    public void setExerciseSet(ExerciseSet exerciseSet) {
-        this.exerciseSet = exerciseSet;
-    }
-
-    public WorkoutLog getWorkoutLog() {
-        return workoutLog;
-    }
-
-    public void setWorkoutLog(WorkoutLog workoutLog) {
-        this.workoutLog = workoutLog;
-    }
-
-    public List<ExerciseSet> getSets() {
+    public List<ExerciseSetResponse> getSets() {
         return sets;
     }
 
-    public void setSets(List<ExerciseSet> sets) {
+    public void setSets(List<ExerciseSetResponse> sets) {
         this.sets = sets;
     }
 
@@ -120,6 +91,14 @@ public class WorkoutResponse {
 
     public void setSetNumber(Integer setNumber) {
         this.setNumber = setNumber;
+    }
+
+    public Long getExerciseSetId() {
+        return exerciseSetId;
+    }
+
+    public void setExerciseSetId(Long exerciseSetId) {
+        this.exerciseSetId = exerciseSetId;
     }
 
     public Double getWeight() {
@@ -136,12 +115,5 @@ public class WorkoutResponse {
 
     public void setReps(Integer reps) {
         this.reps = reps;
-    }
-
-    /**
-     * Returns the ID of the ExerciseSet (unique per set). May be null if no set was provided.
-     */
-    public Long getExerciseSetId() {
-        return exerciseSetId;
     }
 }

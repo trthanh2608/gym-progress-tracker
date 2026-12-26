@@ -7,13 +7,13 @@ import com.gymtracker.model.BodyWeightLog;
 import com.gymtracker.model.User;
 import com.gymtracker.repository.BodyWeightLogRepository;
 import com.gymtracker.repository.UserRepository;
-import com.gymtracker.security.SessionUser;
+import com.gymtracker.security.SecurityUtils;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Service
@@ -29,16 +29,22 @@ public class BodyWeightLogService {
     }
 
     public List<BodyWeightLog> getAllBodyWeightLogs() {
-        return bodyWeightLogRepository.findByUser_IdOrderByLogDateDesc(currentUserId());
+        return getAllBodyWeightLogs(null, null, null);
+    }
+
+    public List<BodyWeightLog> getAllBodyWeightLogs(LocalDate from, LocalDate to, Integer limit) {
+        ValidationBounds.validateDateRange(from, to);
+        Pageable pageable = ValidationBounds.resolveListPageable(limit);
+        return bodyWeightLogRepository.findOwnedFiltered(SecurityUtils.requireCurrentUserId(), from, to, pageable);
     }
 
     public BodyWeightLog getBodyWeightLogById(Long id) {
-        return findOwnedLog(id, currentUserId());
+        return findOwnedLog(id, SecurityUtils.requireCurrentUserId());
     }
 
     @Transactional
     public BodyWeightLog createBodyWeightLog(BodyWeightLogRequest request) {
-        Long userId = currentUserId();
+        Long userId = SecurityUtils.requireCurrentUserId();
         validate(request);
         User owner = userRepository.findById(userId)
                 .orElseThrow(() -> new AuthenticationCredentialsNotFoundException("Authentication required"));
@@ -48,7 +54,7 @@ public class BodyWeightLogService {
 
     @Transactional
     public BodyWeightLog updateBodyWeightLog(Long id, BodyWeightLogRequest request) {
-        BodyWeightLog existing = findOwnedLog(id, currentUserId());
+        BodyWeightLog existing = findOwnedLog(id, SecurityUtils.requireCurrentUserId());
         validate(request);
         existing.setLogDate(request.getLogDate());
         existing.setWeight(request.getWeight());
@@ -57,7 +63,7 @@ public class BodyWeightLogService {
 
     @Transactional
     public void deleteBodyWeightLog(Long id) {
-        BodyWeightLog existing = findOwnedLog(id, currentUserId());
+        BodyWeightLog existing = findOwnedLog(id, SecurityUtils.requireCurrentUserId());
         bodyWeightLogRepository.delete(existing);
     }
 
@@ -67,24 +73,11 @@ public class BodyWeightLogService {
                 .orElseThrow(() -> new ResourceNotFoundException("Body weight log not found"));
     }
 
-    private Long currentUserId() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()
-                || !(authentication.getPrincipal() instanceof SessionUser user) || user.id() == null) {
-            throw new AuthenticationCredentialsNotFoundException("Authentication required");
-        }
-        return user.id();
-    }
-
     private void validate(BodyWeightLogRequest request) {
         if (request == null) {
             throw new BadRequestException("Request body cannot be null");
         }
-        if (request.getWeight() == null || !Double.isFinite(request.getWeight()) || request.getWeight() <= 0) {
-            throw new BadRequestException("Weight must be a finite number greater than 0");
-        }
-        if (request.getLogDate() == null) {
-            throw new BadRequestException("Measurement date is required");
-        }
+        ValidationBounds.validateBodyWeight(request.getWeight());
+        ValidationBounds.validateDate(request.getLogDate(), "Measurement date");
     }
 }

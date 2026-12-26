@@ -99,7 +99,7 @@ class GeneratedIdentityApplicationRehearsal {
             var mismatch = flyway(source, staged, "2").validateWithResult();
             assertThat(mismatch.validationSuccessful).isFalse();
             assertThat(mismatch.invalidMigrations).anySatisfy(migration ->
-                    assertThat(migration.errorDetails.errorCode.name()).isEqualTo("CHECKSUM_MISMATCH"));
+                    assertThat(migration.errorDetails.errorCode).isEqualTo(org.flywaydb.core.api.CoreErrorCode.CHECKSUM_MISMATCH));
         }
 
         @Test

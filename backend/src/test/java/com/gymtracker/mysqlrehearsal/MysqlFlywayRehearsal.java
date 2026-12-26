@@ -125,7 +125,7 @@ class MysqlFlywayRehearsal {
         var result = flyway(source, modified, "3").validateWithResult();
         assertThat(result.validationSuccessful).isFalse();
         assertThat(result.invalidMigrations).anySatisfy(migration ->
-                assertThat(migration.errorDetails.errorCode.name()).isEqualTo("CHECKSUM_MISMATCH"));
+                assertThat(migration.errorDetails.errorCode).isEqualTo(org.flywaydb.core.api.CoreErrorCode.CHECKSUM_MISMATCH));
         assertThat(history(jdbc)).isEqualTo(original);
     }
 

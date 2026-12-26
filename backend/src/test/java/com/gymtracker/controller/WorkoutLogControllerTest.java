@@ -28,6 +28,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -89,15 +90,27 @@ class WorkoutLogControllerTest {
         setRecords.put(301L, new ExerciseSet(301L, records.get(30L), 1, 70.0, 7));
         setRecords.put(401L, new ExerciseSet(401L, null, 1, 20.0, 5));
 
-        when(workouts.findByUser_Id(anyLong())).thenAnswer(invocation -> records.values().stream()
-                .filter(log -> ownedBy(log, invocation.getArgument(0))).toList());
+        when(workouts.findOwnedFiltered(anyLong(), isNull(), isNull(), any())).thenAnswer(invocation -> {
+            Long ownerId = invocation.getArgument(0);
+            return records.values().stream().filter(log -> ownedBy(log, ownerId))
+                    .sorted(Comparator
+                            .comparing(WorkoutLog::getWorkoutDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                            .thenComparing(WorkoutLog::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .toList();
+        });
         when(workouts.findByIdAndUser_Id(anyLong(), anyLong())).thenAnswer(invocation -> ownedRecord(
                 invocation.getArgument(0), invocation.getArgument(1)));
         when(workouts.findOwnedForUpdate(anyLong(), anyLong())).thenAnswer(invocation -> ownedRecord(
                 invocation.getArgument(0), invocation.getArgument(1)));
-        when(sets.findByWorkoutLog_User_Id(anyLong())).thenAnswer(invocation -> setRecords.values().stream()
-                .filter(set -> set.getWorkoutLog() != null && ownedBy(set.getWorkoutLog(), invocation.getArgument(0)))
-                .toList());
+        when(sets.findByWorkoutLog_IdInOrderBySetNumberAscIdAsc(any())).thenAnswer(invocation -> {
+            java.util.Collection<Long> ids = invocation.getArgument(0);
+            return setRecords.values().stream()
+                    .filter(set -> set.getWorkoutLog() != null && ids.contains(set.getWorkoutLog().getId()))
+                    .sorted(Comparator
+                            .comparing(ExerciseSet::getSetNumber, Comparator.nullsLast(Comparator.naturalOrder()))
+                            .thenComparing(ExerciseSet::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                    .toList();
+        });
         when(sets.existsByWorkoutLog_Id(anyLong())).thenAnswer(invocation -> setRecords.values().stream()
                 .anyMatch(set -> set.getWorkoutLog() != null
                         && set.getWorkoutLog().getId().equals(invocation.<Long>getArgument(0))));
@@ -131,7 +144,7 @@ class WorkoutLogControllerTest {
     void listContainsOnlyEachUsersWorkoutsAndNewAccountSeesEmptyArray() throws Exception {
         mvc.perform(get(BASE).with(sessionUser(A))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(4))
-                .andExpect(jsonPath("$[*].user.id", org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is(41))));
+                .andExpect(jsonPath("$[0].user").doesNotExist());
         mvc.perform(get(BASE).with(sessionUser(B))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(20));
         mvc.perform(get(BASE).with(sessionUser(new SessionUser(99L, "new", "new@example.com"))))
@@ -155,13 +168,13 @@ class WorkoutLogControllerTest {
                 .andExpect(jsonPath("$[1].workoutDate").value("2026-11-16"))
                 .andExpect(jsonPath("$[1].weight").value(59.5)).andExpect(jsonPath("$[1].reps").value(8))
                 .andExpect(jsonPath("$[1].setNumber").value(1))
-                .andExpect(jsonPath("$[1].exerciseSet.id").value(101))
                 .andExpect(jsonPath("$[1].sets.length()").value(2))
                 .andExpect(jsonPath("$[1].sets[0].id").value(101))
                 .andExpect(jsonPath("$[1].sets[1].id").value(104))
                 .andExpect(jsonPath("$[1].sets[1].weight").value(62.5))
-                .andExpect(jsonPath("$[1].workoutLog.id").value(10))
-                .andExpect(jsonPath("$[1].user.password").doesNotExist())
+                .andExpect(jsonPath("$[1].user").doesNotExist())
+                .andExpect(jsonPath("$[1].workoutLog").doesNotExist())
+                .andExpect(jsonPath("$[1].exerciseSet").doesNotExist())
                 .andExpect(jsonPath("$[2].id").value(11))
                 .andExpect(jsonPath("$[2].exerciseSetId").value(102))
                 .andExpect(jsonPath("$[3].id").value(12))
@@ -178,7 +191,7 @@ class WorkoutLogControllerTest {
     @Test
     void ownerCanGetWorkout() throws Exception {
         mvc.perform(get(BASE + "/10").with(sessionUser(A))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(10)).andExpect(jsonPath("$.user.id").value(A.id()));
+                .andExpect(jsonPath("$.id").value(10)).andExpect(jsonPath("$.user").doesNotExist());
     }
 
     @ParameterizedTest
@@ -203,7 +216,7 @@ class WorkoutLogControllerTest {
         String json = CREATE.substring(0, CREATE.length() - 1) + extra + "}";
         mvc.perform(post(BASE).with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(100))
-                .andExpect(jsonPath("$.exerciseSetId").value(500)).andExpect(jsonPath("$.user.id").value(A.id()))
+                .andExpect(jsonPath("$.exerciseSetId").value(500)).andExpect(jsonPath("$.user").doesNotExist())
                 .andExpect(jsonPath("$.exerciseName").value("Squat")).andExpect(jsonPath("$.weight").value(59.5))
                 .andExpect(jsonPath("$.reps").value(8)).andExpect(jsonPath("$.setNumber").value(1));
         assertSame(alice, records.get(100L).getUser());
@@ -217,7 +230,7 @@ class WorkoutLogControllerTest {
         String json = CREATE.replace("\"exerciseId\":2", "\"exercise\":{\"id\":2,\"name\":\"spoofed\"}")
                 .replace("59.5", "0");
         mvc.perform(post(BASE).with(sessionUser(B)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.user.id").value(B.id()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.user").doesNotExist())
                 .andExpect(jsonPath("$.exerciseName").value("Squat")).andExpect(jsonPath("$.weight").value(0.0));
         assertSame(bob, records.get(100L).getUser());
         assertEquals("Squat", squat.getName());
@@ -240,7 +253,7 @@ class WorkoutLogControllerTest {
         mvc.perform(put(BASE + "/13").with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"id\":20,\"exercise\":{\"id\":3,\"name\":\"spoof\"},\"workoutDate\":\"2026-11-17\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(13))
-                .andExpect(jsonPath("$.user.id").value(A.id())).andExpect(jsonPath("$.exercise.name").value("Bench"))
+                .andExpect(jsonPath("$.user").doesNotExist()).andExpect(jsonPath("$.exercise.name").value("Bench"))
                 .andExpect(jsonPath("$.workoutDate").value("2026-11-17"));
         assertSame(alice, records.get(13L).getUser());
         assertSame(bob, records.get(20L).getUser());

@@ -96,7 +96,9 @@ public class DemoDatabaseConfig {
                     .map(map -> !map.isEmpty())
                     .orElse(false);
             AuthRateLimitProperties rateLimit = binder.bindOrCreate("gym.security.rate-limit", AuthRateLimitProperties.class);
-            Session.Cookie cookie = binder.bindOrCreate("server.servlet.session.cookie", Session.Cookie.class);
+            Session session = binder.bindOrCreate("server.servlet.session", Session.class);
+            Session.Cookie cookie = session.getCookie();
+            java.util.Set<Session.SessionTrackingMode> trackingModes = session.getTrackingModes();
 
             if (!"jdbc:invalid:demo".equals(ds.getUrl())
                     || (ds.getUsername() != null && !ds.getUsername().isEmpty())
@@ -112,6 +114,13 @@ public class DemoDatabaseConfig {
                     || forwardStrategy != ServerProperties.ForwardHeadersStrategy.NONE
                     || hasRemoteIp
                     || !rateLimit.isEnabled()
+                    || session.getTimeout() == null
+                    || session.getTimeout().isZero()
+                    || session.getTimeout().isNegative()
+                    || trackingModes == null
+                    || !java.util.Set.of(Session.SessionTrackingMode.COOKIE).equals(trackingModes)
+                    || !"JSESSIONID".equals(cookie.getName())
+                    || !"/".equals(cookie.getPath())
                     || !Boolean.TRUE.equals(cookie.getSecure())
                     || !Boolean.TRUE.equals(cookie.getHttpOnly())
                     || cookie.getSameSite() != Cookie.SameSite.LAX

@@ -69,7 +69,7 @@ class BodyWeightLogControllerTest {
         records.put(30L, new BodyWeightLog(30L, null, LocalDate.of(2026, 10, 10), 70.0));
         nextId = 100L;
 
-        when(logs.findByUser_IdOrderByLogDateDesc(anyLong())).thenAnswer(invocation -> {
+        when(logs.findOwnedFiltered(anyLong(), isNull(), isNull(), any())).thenAnswer(invocation -> {
             Long ownerId = invocation.getArgument(0);
             return records.values().stream().filter(log -> ownedBy(log, ownerId))
                     .sorted(Comparator.comparing(BodyWeightLog::getLogDate).reversed()).toList();
@@ -102,8 +102,8 @@ class BodyWeightLogControllerTest {
                 .andExpect(jsonPath("$[0].id").value(10)).andExpect(jsonPath("$[1].id").value(11));
         mvc.perform(get(BASE).with(sessionUser(B))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(20));
-        verify(logs).findByUser_IdOrderByLogDateDesc(A.id());
-        verify(logs).findByUser_IdOrderByLogDateDesc(B.id());
+        verify(logs).findOwnedFiltered(eq(A.id()), isNull(), isNull(), any());
+        verify(logs).findOwnedFiltered(eq(B.id()), isNull(), isNull(), any());
     }
 
     @Test
@@ -118,8 +118,7 @@ class BodyWeightLogControllerTest {
                 .andExpect(jsonPath("$.id").value(10)).andExpect(jsonPath("$.weight").value(59.5))
                 .andExpect(jsonPath("$.logDate").value("2026-10-10"))
                 .andExpect(jsonPath("$.measurementDate").value("2026-10-10"))
-                .andExpect(jsonPath("$.user.id").value(A.id()))
-                .andExpect(jsonPath("$.user.password").doesNotExist());
+                .andExpect(jsonPath("$.user").doesNotExist());
     }
 
     @ParameterizedTest
@@ -146,7 +145,7 @@ class BodyWeightLogControllerTest {
         mvc.perform(post(BASE).with(sessionUser(A)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(payload))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(100))
-                .andExpect(jsonPath("$.user.id").value(A.id()))
+                .andExpect(jsonPath("$.user").doesNotExist())
                 .andExpect(jsonPath("$.weight").value(59.5))
                 .andExpect(jsonPath("$.logDate").value("2026-10-10"));
         assertEquals(5, records.size());
@@ -162,7 +161,7 @@ class BodyWeightLogControllerTest {
     void existingDateNamesAreAccepted(String dateField) throws Exception {
         mvc.perform(post(BASE).with(sessionUser(B)).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"weight\":59.5,\"" + dateField + "\":\"2026-10-10\"}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.user.id").value(B.id()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.user").doesNotExist())
                 .andExpect(jsonPath("$.logDate").value("2026-10-10"));
     }
 
@@ -172,7 +171,7 @@ class BodyWeightLogControllerTest {
                         .content("{\"id\":20,\"user\":{\"id\":82},\"weight\":59.5,"
                                 + "\"logDate\":\"2026-10-10\",\"measurementDate\":\"2026-10-10\"}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(100))
-                .andExpect(jsonPath("$.user.id").value(A.id()))
+                .andExpect(jsonPath("$.user").doesNotExist())
                 .andExpect(jsonPath("$.logDate").value("2026-10-10"));
         assertEquals(80.5, records.get(20L).getWeight());
     }
@@ -183,7 +182,7 @@ class BodyWeightLogControllerTest {
                         .content("{\"id\":20,\"userId\":82,\"user\":{\"id\":82},"
                                 + "\"weight\":58.5,\"logDate\":\"2026-10-11\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(10))
-                .andExpect(jsonPath("$.user.id").value(A.id()))
+                .andExpect(jsonPath("$.user").doesNotExist())
                 .andExpect(jsonPath("$.weight").value(58.5))
                 .andExpect(jsonPath("$.logDate").value("2026-10-11"));
         assertSame(alice, records.get(10L).getUser());

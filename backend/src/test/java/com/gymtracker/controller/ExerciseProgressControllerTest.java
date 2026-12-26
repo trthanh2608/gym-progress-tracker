@@ -26,7 +26,10 @@ import java.util.List;
 import java.util.Optional;
 
 import static com.gymtracker.security.TestSessionUsers.sessionUser;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -69,13 +72,15 @@ class ExerciseProgressControllerTest {
                 set(alice, SQUAT, EARLIER, 40.0, 10),
                 set(alice, BENCH_PRESS, EARLIER, 23.5, 8));
 
-        when(sets.findByWorkoutLog_Exercise_IdAndWorkoutLog_User_IdOrderByWorkoutLog_WorkoutDateAsc(
-                anyLong(), anyLong())).thenAnswer(call -> {
+        when(sets.findProgressByExerciseIdAndUserId(
+                anyLong(), anyLong(), any(), any(), any())).thenAnswer(call -> {
             Long exerciseId = call.getArgument(0);
             Long userId = call.getArgument(1);
             return records.stream()
                     .filter(set -> matchesProgressQuery(set.getWorkoutLog(), exerciseId, userId))
                     .sorted(Comparator.comparing(set -> set.getWorkoutLog().getWorkoutDate()))
+                    .map(set -> new com.gymtracker.dto.ExerciseProgressDto(
+                            set.getWorkoutLog().getWorkoutDate(), set.getWeight(), set.getReps()))
                     .toList();
         });
     }
@@ -97,10 +102,10 @@ class ExerciseProgressControllerTest {
                         [{"date":"2026-11-16","weight":55.0,"reps":6}]
                         """, true));
 
-        verify(sets).findByWorkoutLog_Exercise_IdAndWorkoutLog_User_IdOrderByWorkoutLog_WorkoutDateAsc(
-                BENCH_PRESS.getId(), USER_A.id());
-        verify(sets).findByWorkoutLog_Exercise_IdAndWorkoutLog_User_IdOrderByWorkoutLog_WorkoutDateAsc(
-                BENCH_PRESS.getId(), USER_B.id());
+        verify(sets).findProgressByExerciseIdAndUserId(
+                eq(BENCH_PRESS.getId()), eq(USER_A.id()), isNull(), isNull(), any());
+        verify(sets).findProgressByExerciseIdAndUserId(
+                eq(BENCH_PRESS.getId()), eq(USER_B.id()), isNull(), isNull(), any());
     }
 
     @Test
@@ -115,8 +120,8 @@ class ExerciseProgressControllerTest {
                 .andExpect(jsonPath("$[0].weight").value(23.5))
                 .andExpect(jsonPath("$[1].weight").value(25.0));
 
-        verify(sets).findByWorkoutLog_Exercise_IdAndWorkoutLog_User_IdOrderByWorkoutLog_WorkoutDateAsc(
-                BENCH_PRESS.getId(), USER_A.id());
+        verify(sets).findProgressByExerciseIdAndUserId(
+                eq(BENCH_PRESS.getId()), eq(USER_A.id()), isNull(), isNull(), any());
         verifyNoMoreInteractions(sets);
     }
 
@@ -163,6 +168,10 @@ class ExerciseProgressControllerTest {
         mvc.perform(get(EXERCISES + "/{id}", BENCH_PRESS.getId()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Bench Press"));
+        when(exercises.getExerciseById(999L)).thenReturn(Optional.empty());
+        mvc.perform(get(EXERCISES + "/{id}", 999L))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Exercise not found"));
         verifyNoInteractions(sets, workouts);
     }
 

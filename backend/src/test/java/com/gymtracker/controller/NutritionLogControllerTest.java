@@ -75,7 +75,7 @@ class NutritionLogControllerTest {
         records.put(30L, new NutritionLog(30L, null, LocalDate.of(2026, 11, 16), 1800.0, 80.0, 180.0, 50.0));
         nextId = 100L;
 
-        when(logs.findByUser_IdOrderByLogDateDesc(anyLong())).thenAnswer(invocation -> {
+        when(logs.findOwnedFiltered(anyLong(), isNull(), isNull(), any())).thenAnswer(invocation -> {
             Long ownerId = invocation.getArgument(0);
             return records.values().stream().filter(log -> ownedBy(log, ownerId))
                     .sorted(Comparator.comparing(NutritionLog::getLogDate).reversed()).toList();
@@ -111,8 +111,8 @@ class NutritionLogControllerTest {
                 .andExpect(jsonPath("$[0].email").doesNotExist());
         mvc.perform(get(BASE).with(sessionUser(B))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].id").value(20));
-        verify(logs).findByUser_IdOrderByLogDateDesc(A.id());
-        verify(logs).findByUser_IdOrderByLogDateDesc(B.id());
+        verify(logs).findOwnedFiltered(eq(A.id()), isNull(), isNull(), any());
+        verify(logs).findOwnedFiltered(eq(B.id()), isNull(), isNull(), any());
     }
 
     @Test
@@ -151,7 +151,7 @@ class NutritionLogControllerTest {
         String beforeForeign = mapper.writeValueAsString(records.get(20L));
         String payload = VALID.substring(0, VALID.length() - 1) + extraFields + "}";
         mvc.perform(post(BASE).with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(payload))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(content().json("{\"id\":100," + VALID.substring(1), true));
         assertEquals(5, records.size());
         assertSame(alice, records.get(100L).getUser());
@@ -163,7 +163,7 @@ class NutritionLogControllerTest {
     @Test
     void createAsSecondUserAlsoAssignsSecondUser() throws Exception {
         mvc.perform(post(BASE).with(sessionUser(B)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(VALID))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(100));
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(100));
         assertSame(bob, records.get(100L).getUser());
     }
 
@@ -229,7 +229,7 @@ class NutritionLogControllerTest {
     void zeroValuesAreAcceptedAndDateRemainsRequired() throws Exception {
         String zero = "{\"logDate\":\"2026-11-16\",\"calories\":0,\"protein\":0,\"carbs\":0,\"fat\":0}";
         mvc.perform(post(BASE).with(sessionUser(A)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(zero))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.calories").value(0.0))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.calories").value(0.0))
                 .andExpect(jsonPath("$.protein").value(0.0)).andExpect(jsonPath("$.carbs").value(0.0))
                 .andExpect(jsonPath("$.fat").value(0.0));
     }

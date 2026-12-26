@@ -10,16 +10,14 @@ import com.gymtracker.model.ExerciseSet;
 import com.gymtracker.model.WorkoutLog;
 import com.gymtracker.repository.ExerciseSetRepository;
 import com.gymtracker.repository.WorkoutLogRepository;
-import com.gymtracker.security.SessionUser;
+import com.gymtracker.security.SecurityUtils;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
-import java.util.stream.Collectors;
 
 @Service
 public class ExerciseSetService {
@@ -35,18 +33,25 @@ public class ExerciseSetService {
 
     @Transactional(readOnly = true)
     public List<ExerciseSet> getAllExerciseSets() {
-        return exerciseSetRepository.findByWorkoutLog_User_Id(currentUserId());
+        return getAllExerciseSets(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExerciseSet> getAllExerciseSets(Integer limit) {
+        Pageable pageable = ValidationBounds.resolveListPageable(limit);
+        return exerciseSetRepository.findByWorkoutLog_User_IdOrderByIdDesc(
+                SecurityUtils.requireCurrentUserId(), pageable);
     }
 
     @Transactional(readOnly = true)
     public ExerciseSet getExerciseSetById(Long id) {
-        return exerciseSetRepository.findByIdAndWorkoutLog_User_Id(id, currentUserId())
+        return exerciseSetRepository.findByIdAndWorkoutLog_User_Id(id, SecurityUtils.requireCurrentUserId())
                 .orElseThrow(this::setNotFound);
     }
 
     @Transactional
     public ExerciseSet createExerciseSet(ExerciseSetCreateRequest request) {
-        Long userId = currentUserId();
+        Long userId = SecurityUtils.requireCurrentUserId();
         if (request == null) {
             throw new BadRequestException("Request body cannot be null");
         }
@@ -54,8 +59,9 @@ public class ExerciseSetService {
         if (workoutId == null || workoutId <= 0) {
             throw new BadRequestException("A positive workout log ID is required");
         }
-        validateWeightAndReps(request.weight(), request.reps());
-        validateSetNumber(request.setNumber(), false);
+        ValidationBounds.validateWorkoutWeight(request.weight());
+        ValidationBounds.validateReps(request.reps());
+        ValidationBounds.validateSetNumber(request.setNumber(), false);
 
         // Coordinate with workout updates and deletes that check for dependent sets under this lock.
         WorkoutLog workout = workoutLogRepository.findOwnedForUpdate(workoutId, userId)
@@ -65,7 +71,7 @@ public class ExerciseSetService {
         if (request.setNumber() == null) {
             Integer max = exerciseSetRepository.findMaxSetNumberByWorkoutLogId(workoutId);
             int currentMax = max == null ? 0 : max;
-            if (currentMax == Integer.MAX_VALUE) {
+            if (currentMax >= ValidationBounds.MAX_SET_NUMBER) {
                 throw new ConflictException("Maximum set number reached for this workout");
             }
             resolvedSetNumber = currentMax + 1;
@@ -85,13 +91,14 @@ public class ExerciseSetService {
 
     @Transactional
     public ExerciseSet updateExerciseSet(Long id, ExerciseSetUpdateRequest request) {
-        Long userId = currentUserId();
+        Long userId = SecurityUtils.requireCurrentUserId();
         ExerciseSet existing = lockOwnedSetWithParent(id, userId);
         if (request == null) {
             throw new BadRequestException("Request body cannot be null");
         }
-        validateWeightAndReps(request.weight(), request.reps());
-        validateSetNumber(request.setNumber(), true);
+        ValidationBounds.validateWorkoutWeight(request.weight());
+        ValidationBounds.validateReps(request.reps());
+        ValidationBounds.validateSetNumber(request.setNumber(), true);
         Long workoutId = existing.getWorkoutLog().getId();
         if (!request.setNumber().equals(existing.getSetNumber())
                 && exerciseSetRepository.existsByWorkoutLog_IdAndSetNumberAndIdNot(
@@ -110,7 +117,7 @@ public class ExerciseSetService {
 
     @Transactional
     public void deleteExerciseSet(Long id) {
-        Long userId = currentUserId();
+        Long userId = SecurityUtils.requireCurrentUserId();
         ExerciseSet existing = lockOwnedSetWithParent(id, userId);
         try {
             exerciseSetRepository.delete(existing);
@@ -122,26 +129,25 @@ public class ExerciseSetService {
 
     /**
      * Retrieve the signed-in user's progress points for a specific exercise.
-     * @param exerciseId the Exercise ID
-     * @return list of DTOs ordered by workout date
      */
     @Transactional(readOnly = true)
     public List<ExerciseProgressDto> getProgressByExerciseId(Long exerciseId) {
-        Long userId = currentUserId();
-        List<ExerciseSet> sets = exerciseSetRepository
-                .findByWorkoutLog_Exercise_IdAndWorkoutLog_User_IdOrderByWorkoutLog_WorkoutDateAsc(exerciseId, userId);
-        return sets.stream()
-                .map(set -> new ExerciseProgressDto(
-                        set.getWorkoutLog().getWorkoutDate(),
-                        set.getWeight(),
-                        set.getReps()))
-                .collect(Collectors.toList());
+        return getProgressByExerciseId(exerciseId, null, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExerciseProgressDto> getProgressByExerciseId(
+            Long exerciseId, LocalDate from, LocalDate to, Integer limit) {
+        ValidationBounds.validateDateRange(from, to);
+        Pageable pageable = ValidationBounds.resolveListPageable(limit);
+        return exerciseSetRepository.findProgressByExerciseIdAndUserId(
+                exerciseId, SecurityUtils.requireCurrentUserId(), from, to, pageable);
     }
 
     private ExerciseSet lockOwnedSetWithParent(Long id, Long userId) {
-        ExerciseSet candidate = exerciseSetRepository.findByIdAndWorkoutLog_User_Id(id, userId)
+        // Scalar projection avoids loading ExerciseSet/WorkoutLog into Hibernate's 1st-level cache before FOR UPDATE.
+        Long workoutId = exerciseSetRepository.findOwnedWorkoutLogId(id, userId)
                 .orElseThrow(this::setNotFound);
-        Long workoutId = candidate.getWorkoutLog() == null ? null : candidate.getWorkoutLog().getId();
         if (workoutId == null) {
             throw setNotFound();
         }
@@ -156,41 +162,5 @@ public class ExerciseSetService {
 
     private ResourceNotFoundException setNotFound() {
         return new ResourceNotFoundException("Exercise set not found");
-    }
-
-    private Long currentUserId() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()
-                || !(authentication.getPrincipal() instanceof SessionUser user) || user.id() == null || user.id() <= 0) {
-            throw new AuthenticationCredentialsNotFoundException("Authentication required");
-        }
-        return user.id();
-    }
-
-    private void validateWeightAndReps(Double weight, Integer reps) {
-        if (weight == null) {
-            throw new BadRequestException("Weight is required");
-        }
-        if (!Double.isFinite(weight) || weight < 0) {
-            throw new BadRequestException("Weight must be a finite number greater than or equal to 0");
-        }
-        if (reps == null) {
-            throw new BadRequestException("Reps is required");
-        }
-        if (reps <= 0) {
-            throw new BadRequestException("Reps must be greater than 0");
-        }
-    }
-
-    private void validateSetNumber(Integer setNumber, boolean required) {
-        if (setNumber == null) {
-            if (required) {
-                throw new BadRequestException("Set number is required");
-            }
-            return;
-        }
-        if (setNumber <= 0) {
-            throw new BadRequestException("Set number must be greater than 0");
-        }
     }
 }

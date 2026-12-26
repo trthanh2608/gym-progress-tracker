@@ -7,6 +7,7 @@ export default function LogEntryDialog({
 }) {
   const dialogRef = useRef(null)
   const activeRequest = useRef(null)
+  const closingRef = useRef(false)
   const headingId = useId()
   const descriptionId = useId()
   const [draft, setDraft] = useState(editor?.initialDraft)
@@ -17,22 +18,32 @@ export default function LogEntryDialog({
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current
+    closingRef.current = false
     dialog.showModal()
     return () => {
       activeRequest.current?.abort()
+      closingRef.current = true
       if (dialog.open) dialog.close()
     }
   }, [])
 
   function dismiss() {
     if (activeRequest.current) return
-    dialogRef.current.close()
+    closingRef.current = true
+    if (dialogRef.current?.open) dialogRef.current.close()
     onDismiss()
   }
 
   function handleCancel(event) {
     event.preventDefault()
     dismiss()
+  }
+
+  function handleDialogClose() {
+    // Ignore queued close events from an earlier StrictMode cleanup while the dialog is open again.
+    if (closingRef.current || dialogRef.current?.open) return
+    closingRef.current = true
+    onDismiss()
   }
 
   function handleChange({ target: { name, value } }) {
@@ -64,7 +75,8 @@ export default function LogEntryDialog({
     try {
       await mutate(payload, { signal: controller.signal })
       if (controller.signal.aborted) return
-      dialogRef.current.close()
+      closingRef.current = true
+      if (dialogRef.current?.open) dialogRef.current.close()
       onSuccess()
     } catch (error) {
       if (!controller.signal.aborted && error.name !== 'AbortError') {
@@ -78,7 +90,7 @@ export default function LogEntryDialog({
 
   return (
     <dialog ref={dialogRef} className={`log-entry-dialog ${className}`} aria-labelledby={headingId}
-      aria-describedby={description ? descriptionId : undefined} onCancel={handleCancel}>
+      aria-describedby={description ? descriptionId : undefined} onCancel={handleCancel} onClose={handleDialogClose}>
       <h2 id={headingId}>{title}</h2>
       {description && <p id={descriptionId} className="log-dialog-description">{description}</p>}
       <form onSubmit={handleSubmit} noValidate aria-busy={submitting}>

@@ -1,11 +1,11 @@
 # Gym Progress Tracker
 
-A full-stack personal fitness and nutrition tracking application built with a **React + Vite** single-page application and a **Java 17 + Spring Boot 3.3** REST API backed by **MySQL 8.0**. Users sign in via stateful HTTP sessions to record workouts and exercise sets, inspect per-exercise strength progression, log daily macronutrients, and monitor body-weight trends.
+A full-stack personal fitness and nutrition tracking application built with a **React + Vite** single-page application and a **Java 17 + Spring Boot 3.5.16** REST API backed by **MySQL 8.0**. Users sign in via stateful HTTP sessions to record workouts and exercise sets, inspect per-exercise strength progression, log daily macronutrients, and monitor body-weight trends.
 
 ![React](https://img.shields.io/badge/React-%5E19.2.8-20232A?logo=react&logoColor=61DAFB)
 ![Vite](https://img.shields.io/badge/Vite-%5E8.3.0-646CFF?logo=vite&logoColor=white)
 ![Java](https://img.shields.io/badge/Java-17-ED8B00?logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.0-6DB33F?logo=springboot&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.16-6DB33F?logo=springboot&logoColor=white)
 ![Spring Security](https://img.shields.io/badge/Spring%20Security-6.5.11-6DB33F?logo=springsecurity&logoColor=white)
 ![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white)
 
@@ -39,7 +39,7 @@ No hosted demo URL or repository screenshots are currently included. The applica
 - **CSS**: Co-located component stylesheets with light/dark semantic tokens in [`frontend/src/index.css`](frontend/src/index.css).
 
 ### Backend
-- **Java `17` & Spring Boot `3.3.0`**: REST controllers, Bean Validation, Spring Data JPA/Hibernate, and health probes (`/api/health/live`, `/api/health/ready`).
+- **Java `17` & Spring Boot `3.5.16`**: REST controllers, Bean Validation, Spring Data JPA/Hibernate, and health probes (`/api/health/live`, `/api/health/ready`).
 - **Spring Security `6.5.11`**: Stateful `HttpSession` + CSRF token repository, BCrypt password hashing, custom `AuthRateLimitFilter`, `TrustedProxyFilter`, security headers, and JSON `SecurityAuditLogger`.
 
 ### Database
@@ -65,7 +65,7 @@ flowchart LR
     Vite -->|"HTTP /api/**"| TPF
     Proxy -->|"Trusted Proxy + X-Proxy-Secret"| TPF
 
-    subgraph API["Spring Boot 3.3 Backend (Java 17)"]
+    subgraph API["Spring Boot 3.5.16 Backend (Java 17)"]
         TPF["TrustedProxyFilter"] --> CSRF["CsrfFilter + AuthRateLimitFilter"]
         CSRF --> Auth["SecurityFilterChain\n(HttpSession JSESSIONID + Ownership)"]
         Auth --> Domain["Controllers / Services / JPA"]
@@ -90,7 +90,7 @@ gym-progress-tracker/
 │   ├── migration-review/              # Schema review, backup guides, & Strategy B Flyway artifacts
 │   ├── src/
 │   │   ├── main/java/com/gymtracker/  # Config, security filters, controllers, DTOs, services, models, repositories
-│   │   ├── main/resources/            # application.yml, demo, private-prod, cutover profiles & logback-spring.xml
+│   │   ├── main/resources/            # application.yml, dev, demo, private-prod, cutover profiles & logback-spring.xml
 │   │   └── test/                      # Unit, MockMvc, HTTP session, H2 *IT, & MySQL rehearsal tests
 │   ├── AUTHENTICATION.md              # Backend auth, session, CSRF, proxy, & header reference
 │   ├── DATABASE_CONSTRAINTS.md        # Schema & constraint audit
@@ -137,20 +137,20 @@ gym-progress-tracker/
 CREATE DATABASE IF NOT EXISTS gym_tracker;
 ```
 
-`CREATE DATABASE IF NOT EXISTS` does **not** reset or clear an existing `gym_tracker` database; treat any pre-existing `gym_tracker` database as containing potentially valuable data rather than disposable or empty state. By default, [`backend/src/main/resources/application.yml`](backend/src/main/resources/application.yml) connects to `jdbc:mysql://localhost:3306/gym_tracker` as `username: root` (override via `SPRING_DATASOURCE_USERNAME` if using a dedicated MySQL user) and reads `DB_PASSWORD` from the environment.
+`CREATE DATABASE IF NOT EXISTS` does **not** reset or clear an existing `gym_tracker` database; treat any pre-existing `gym_tracker` database as containing potentially valuable data rather than disposable or empty state. The base [`backend/src/main/resources/application.yml`](backend/src/main/resources/application.yml) is fail-safe by default (`ddl-auto: validate`, `sql.init.mode: never`, empty CORS allowlist). Local development uses the explicit `dev` profile ([`backend/src/main/resources/application-dev.yml`](backend/src/main/resources/application-dev.yml)), which connects to `jdbc:mysql://localhost:3306/gym_tracker` using `DB_USERNAME` (default `root`) and `DB_PASSWORD`, allows CORS from `http://localhost:5173`, and idempotently seeds 9 catalog exercises from [`backend/src/main/resources/db/dev-exercises.sql`](backend/src/main/resources/db/dev-exercises.sql).
 
-2. **Set the database password and start the backend** (`http://localhost:8080`):
+2. **Set the database password and start the backend with the `dev` profile** (`http://localhost:8080`):
 
-> **Database Startup Safety Warning:** The default profile in `application.yml` configures `spring.jpa.hibernate.ddl-auto: update` and `spring.sql.init.mode: always` (with `defer-datasource-initialization: true`). Starting Spring Boot with the default profile can **alter an existing schema** via Hibernate and may execute SQL initialization scripts on startup. Do **not** run the default profile against an existing database containing important data without first reviewing startup/initialization configuration and scripts, verifying schema compatibility, and creating and verifying an independent backup. Never point automated tests at an existing `gym_tracker` database.
+> **Database Startup Safety Warning:** The `dev` profile in `application-dev.yml` configures `spring.jpa.hibernate.ddl-auto: update` and `spring.sql.init.mode: always` (with `defer-datasource-initialization: true` and `data-locations: classpath:db/dev-exercises.sql`). Starting Spring Boot with `dev` can **alter an existing schema** via Hibernate and execute the seed script on startup. Do **not** run the `dev` profile against an existing database containing important data without first reviewing startup/initialization configuration and scripts, verifying schema compatibility, and creating and verifying an independent backup. Never point automated tests at an existing `gym_tracker` database.
 
 ```powershell
 # PowerShell
 $env:DB_PASSWORD = '<your-local-dev-mysql-password>'
 Set-Location backend
-mvn.cmd spring-boot:run
+mvn.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
 ```
 
-*(macOS/Linux: `export DB_PASSWORD='<your-local-dev-mysql-password>' && cd backend && mvn spring-boot:run`.)*
+*(macOS/Linux: `export DB_PASSWORD='<your-local-dev-mysql-password>' && cd backend && mvn spring-boot:run -Dspring-boot.run.profiles=dev`.)*
 
 3. **Install dependencies and start the frontend** (`http://localhost:5173`) in a second terminal:
 
@@ -182,8 +182,8 @@ Local development and tooling environment variables read directly by the codebas
 
 | Variable | Component | Default | Purpose |
 | --- | --- | --- | --- |
-| `DB_PASSWORD` | `backend` (`application.yml`) | Empty string | MySQL password for the default local development profile. Never commit secrets. |
-| `SPRING_DATASOURCE_USERNAME` | Spring Boot | `root` | Optional Spring Boot override to replace default `root` in local dev. |
+| `DB_USERNAME` | `backend` (`application-dev.yml`) | `root` | MySQL username for the `dev` profile (empty by default in base `application.yml`). |
+| `DB_PASSWORD` | `backend` (`application-dev.yml`) | Empty string | MySQL password for the `dev` profile. Never commit secrets. |
 | `GYM_API_PORT` | `frontend/vite.config.js` | `8080` | Backend port (`1024`–`65535`) for Vite's dev `/api` proxy. |
 | `CHROME_BIN` | `frontend/tests/support/browser.mjs` | Auto-detected | Optional Chrome/Chromium/Edge binary path for frontend browser tests. |
 | `GYM_PROGRESS_CHROME_NO_SANDBOX` | `frontend/tests/support/browser.mjs` | Unset | Set to `1` on Linux environments needing `--no-sandbox` for `runBrowserScenario` suites (`tests/csp.browser.test.mjs` only passes `--no-sandbox` when UID is `0`). |
@@ -210,7 +210,7 @@ mvn.cmd -B -Pdatabase-it verify   # Isolated embedded H2 persistence & constrain
 ```
 
 - **Unit vs. Browser vs. Integration tests**: Frontend `npm test` runs pure Node unit tests alongside headless Chrome/Edge browser scenarios (skipped cleanly via `{ skip: !chrome }` if no browser executable is installed). Backend `mvn -B test` runs unit/MockMvc suites without MySQL, while `mvn -B -Pdatabase-it verify` creates uniquely named `jdbc:h2:mem:` databases via [`IsolatedDatabaseConfig.java`](backend/src/test/java/com/gymtracker/integration/IsolatedDatabaseConfig.java) without loading `application.yml`.
-- **CI checks**: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `npm run lint`, `npm test`, and `npm run build` on `ubuntu-latest` with Node `24` + Chrome, and `mvn -B -f backend/pom.xml test` + `mvn -B -f backend/pom.xml -Pdatabase-it verify` on `ubuntu-latest` with Temurin JDK `17`.
+- **CI checks**: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `npm audit --audit-level=high`, `npm run lint`, `npm test`, and `npm run build` on `ubuntu-24.04` with Node `24` + Chrome, and `mvn -B -C -f backend/pom.xml test` + `mvn -B -C -f backend/pom.xml -Pdatabase-it verify` on `ubuntu-24.04` with Temurin JDK `17`.
 
 ---
 
@@ -226,7 +226,7 @@ Key implemented controls (for full implementation contracts and test coverage, s
 - **Security Headers**: Backend sets strict API headers (`Content-Security-Policy: default-src 'none'...`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, conditional HSTS); strict SPA CSP (`script-src 'self'; style-src 'self'`) is enforced at the reverse proxy layer.
 - **Trusted Proxy & Audit Logging**: `TrustedProxyFilter` ignores forwarding headers in `direct` mode (default local dev) and enforces CIDR, `allowed-hosts`, `X-Forwarded-Proto`/`Port`/`For`, and constant-time `X-Proxy-Secret` checks in `trusted-proxy` mode; `SecurityAuditLogger` emits redacted JSON security events.
 
-Local development defaults (`application.yml`) are intended for localhost development only and are **not** hardened like `private-prod` (`PrivateProdConfig` fails closed on unsafe overrides).
+Default `application.yml` is fail-safe (`ddl-auto: validate`, `show-sql: false`, `sql.init.mode: never`, empty CORS allowlist). Activate the local development profile explicitly with `--spring.profiles.active=dev` (`application-dev.yml`) when developing against a local MySQL instance; `private-prod` (`PrivateProdConfig`) enforces additional fail-closed secret, TLS, logging, and proxy hardening.
 
 ---
 
@@ -241,7 +241,7 @@ Local development defaults (`application.yml`) are intended for localhost develo
 
 ## CI and Dependency Maintenance
 
-- **Continuous Integration ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))**: Triggers on `push` to `main`, `pull_request` to `main`, and `workflow_dispatch` with minimal `permissions: { contents: read }`. Runs two independent jobs on `ubuntu-latest` (`frontend` and `backend`) using isolated unit, mocked-API browser, and H2 tests with zero MySQL connection or secrets.
+- **Continuous Integration ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))**: Triggers on `push` to `main`, `pull_request` to `main`, and `workflow_dispatch` with minimal `permissions: { contents: read }`. Runs two independent jobs on `ubuntu-24.04` (`frontend` and `backend`) using isolated unit, mocked-API browser, and H2 tests with zero MySQL connection or secrets.
 - **Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml))**: Weekly Monday checks across `npm` (`/frontend`), `maven` (`/backend`), and `github-actions` (`/`), grouping compatible minor/patch updates while keeping major updates separate.
 
 ---

@@ -242,7 +242,7 @@ function App() {
           setSession({
             status: 'error',
             user: null,
-            error: err.name === 'TimeoutError'
+            error: err.name === 'TimeoutError' || err.name === 'RateLimitError'
               ? err.message
               : 'Unable to check your session. Make sure the backend is running, then try again.',
           })

@@ -101,12 +101,6 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     }
 
     private static void writeRateLimitResponse(HttpServletResponse response, long retryAfterSeconds) throws IOException {
-        response.setStatus(429);
-        response.setHeader("Retry-After", Long.toString(retryAfterSeconds));
-        response.setHeader("Cache-Control", "no-store");
-        response.setContentType("application/json");
-        response.getWriter().write("{\"status\":429,\"message\":\"" + GENERIC_429_MESSAGE
-                + "\",\"error\":\"" + GENERIC_429_MESSAGE
-                + "\",\"retryAfterSeconds\":" + retryAfterSeconds + "}");
+        SecurityResponseWriter.writeRateLimitError(response, GENERIC_429_MESSAGE, retryAfterSeconds);
     }
 }

@@ -56,9 +56,9 @@ class NutritionLogServiceTest {
     @Test
     void listUsesTrustedOwnerAndDescendingDateQuery() {
         List<NutritionLog> owned = List.of(record(10L), record(11L));
-        when(logs.findByUser_IdOrderByLogDateDesc(41L)).thenReturn(owned);
+        when(logs.findOwnedFiltered(eq(41L), isNull(), isNull(), any())).thenReturn(owned);
         assertEquals(owned, service.getAllNutritionLogs());
-        verify(logs).findByUser_IdOrderByLogDateDesc(41L);
+        verify(logs).findOwnedFiltered(eq(41L), isNull(), isNull(), any());
         verify(logs, never()).findAll();
     }
 

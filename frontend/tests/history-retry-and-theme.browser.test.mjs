@@ -189,7 +189,7 @@ async function historyRetryAndThemeScenario(mode) {
   const nutError = find('.nutrition-history-section .error-message')
   const nutRetry = find('.nutrition-history-section .retry-button')
   check(nutError.getAttribute('role') === 'alert', 'NutritionHistory error missing role=alert')
-  check(nutError.textContent.includes('503'), 'NutritionHistory error details missing')
+  check(nutError.textContent.includes('Unable to load nutrition logs. Please try again.'), 'NutritionHistory error details missing')
   check(nutRetry.getAttribute('aria-label') === 'Retry loading nutrition history', 'Missing Nutrition Retry aria-label')
   nutRetry.focus()
   check(document.activeElement === nutRetry, 'NutritionHistory Retry button should be keyboard focusable')

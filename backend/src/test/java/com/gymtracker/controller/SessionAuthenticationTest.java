@@ -39,7 +39,8 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(AuthController.class)
+@WebMvcTest(controllers = AuthController.class,
+        properties = "gym.security.cors.allowed-origins=http://localhost:5173")
 @Import({SecurityConfig.class, PasswordConfig.class, LoginAuthenticationProvider.class, RegistrationService.class})
 @ExtendWith(OutputCaptureExtension.class)
 class SessionAuthenticationTest {

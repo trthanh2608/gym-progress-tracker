@@ -73,7 +73,7 @@ class WorkoutLogServiceTest {
     @Test
     void listAndGetUseSessionOwnerAndNeverGlobalQueries() {
         WorkoutLog log = record(10L);
-        when(workouts.findByUser_Id(41L)).thenReturn(List.of(log));
+        when(workouts.findOwnedFiltered(eq(41L), isNull(), isNull(), any())).thenReturn(List.of(log));
         when(workouts.findByIdAndUser_Id(10L, 41L)).thenReturn(Optional.of(log));
         assertEquals(List.of(log), service.getAllWorkoutLogs());
         assertSame(log, service.getWorkoutLogById(10L));
@@ -138,19 +138,20 @@ class WorkoutLogServiceTest {
         WorkoutLog emptyToday = new WorkoutLog(13L, owner, exercise, DATE);
         WorkoutLog older = new WorkoutLog(11L, owner, exercise, DATE.minusDays(1));
         WorkoutLog undated = new WorkoutLog(12L, owner, exercise, null);
-        when(workouts.findByUser_Id(41L)).thenReturn(List.of(undated, older, dated, emptyToday));
-        when(sets.findByWorkoutLog_User_Id(41L)).thenReturn(List.of(
-                new ExerciseSet(203L, undated, 1, 50.0, 5),
-                new ExerciseSet(202L, older, 1, 55.0, 6),
+        when(workouts.findOwnedFiltered(eq(41L), isNull(), isNull(), any()))
+                .thenReturn(List.of(emptyToday, dated, older, undated));
+        when(sets.findByWorkoutLog_IdInOrderBySetNumberAscIdAsc(List.of(13L, 10L, 11L, 12L))).thenReturn(List.of(
+                new ExerciseSet(201L, dated, 1, 59.5, 8),
                 new ExerciseSet(204L, dated, 2, 62.5, 6),
-                new ExerciseSet(201L, dated, 1, 59.5, 8)));
+                new ExerciseSet(202L, older, 1, 55.0, 6),
+                new ExerciseSet(203L, undated, 1, 50.0, 5)));
 
         List<WorkoutResponse> history = service.getWorkoutHistory();
         assertEquals(List.of(13L, 10L, 11L, 12L), history.stream().map(WorkoutResponse::getId).toList());
         assertTrue(history.get(0).getSets().isEmpty());
         assertNull(history.get(0).getExerciseSetId());
         assertEquals(List.of(201L, 204L),
-                history.get(1).getSets().stream().map(ExerciseSet::getId).toList());
+                history.get(1).getSets().stream().map(com.gymtracker.dto.ExerciseSetResponse::id).toList());
         assertEquals(59.5, history.get(1).getWeight());
         assertNull(history.get(3).getWorkoutDate());
         verify(workouts, never()).findAll();
@@ -206,13 +207,20 @@ class WorkoutLogServiceTest {
     void legacyRequestAliasesDiscardOwnerArguments() {
         when(users.findById(41L)).thenReturn(Optional.of(owner));
         when(exercises.findById(2L)).thenReturn(Optional.of(exercise));
-        when(workouts.save(any(WorkoutLog.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        List<WorkoutLog> savedWorkouts = new java.util.ArrayList<>();
+        when(workouts.save(any(WorkoutLog.class))).thenAnswer(invocation -> {
+            WorkoutLog w = invocation.getArgument(0);
+            savedWorkouts.add(w);
+            return w;
+        });
         when(sets.save(any(ExerciseSet.class))).thenAnswer(invocation -> invocation.getArgument(0));
         for (WorkoutLogRequest request : List.of(new WorkoutLogRequest(82L, 2L, DATE, 59.5, 8),
                 new WorkoutRequest(82L, 2L, DATE, 59.5, 8),
                 new WorkoutSubmissionRequest(82L, 2L, DATE, 59.5, 8))) {
-            assertSame(owner, service.submitWorkout(request).getUser());
+            assertNotNull(service.submitWorkout(request));
         }
+        assertEquals(3, savedWorkouts.size());
+        savedWorkouts.forEach(w -> assertSame(owner, w.getUser()));
         verify(users, never()).findById(82L);
     }
 

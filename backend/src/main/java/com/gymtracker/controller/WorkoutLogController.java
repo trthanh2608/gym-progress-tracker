@@ -1,10 +1,11 @@
 package com.gymtracker.controller;
 
 import com.gymtracker.dto.WorkoutLogRequest;
+import com.gymtracker.dto.WorkoutLogResponse;
 import com.gymtracker.dto.WorkoutLogUpdateRequest;
 import com.gymtracker.dto.WorkoutResponse;
-import com.gymtracker.model.WorkoutLog;
 import com.gymtracker.service.WorkoutLogService;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -14,8 +15,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -29,18 +32,26 @@ public class WorkoutLogController {
     }
 
     @GetMapping
-    public List<WorkoutLog> getAllWorkoutLogs() {
-        return workoutLogService.getAllWorkoutLogs();
+    public List<WorkoutLogResponse> getAllWorkoutLogs(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer limit) {
+        return workoutLogService.getAllWorkoutLogs(from, to, limit).stream()
+                .map(WorkoutLogResponse::from)
+                .toList();
     }
 
     @GetMapping("/history")
-    public List<WorkoutResponse> getWorkoutHistory() {
-        return workoutLogService.getWorkoutHistory();
+    public List<WorkoutResponse> getWorkoutHistory(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Integer limit) {
+        return workoutLogService.getWorkoutHistory(from, to, limit);
     }
 
     @GetMapping("/{id}")
-    public WorkoutLog getWorkoutLogById(@PathVariable Long id) {
-        return workoutLogService.getWorkoutLogById(id);
+    public WorkoutLogResponse getWorkoutLogById(@PathVariable Long id) {
+        return WorkoutLogResponse.from(workoutLogService.getWorkoutLogById(id));
     }
 
     @PostMapping
@@ -50,8 +61,8 @@ public class WorkoutLogController {
     }
 
     @PutMapping("/{id}")
-    public WorkoutLog updateWorkoutLog(@PathVariable Long id, @RequestBody WorkoutLogUpdateRequest request) {
-        return workoutLogService.updateWorkoutLog(id, request);
+    public WorkoutLogResponse updateWorkoutLog(@PathVariable Long id, @RequestBody WorkoutLogUpdateRequest request) {
+        return WorkoutLogResponse.from(workoutLogService.updateWorkoutLog(id, request));
     }
 
     @DeleteMapping("/{id}")

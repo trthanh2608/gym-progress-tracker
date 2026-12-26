@@ -77,7 +77,8 @@ export function layoutProgress(points, width) {
   const plotTop = 25
   const plotBottom = height - 28
   const padding = 46
-  const plotWidth = Math.max(width - axisWidth, padding * 2 + (points.length - 1) * 28)
+  const safeWidth = width > 0 ? width : 520
+  const plotWidth = Math.max(safeWidth - axisWidth, padding * 2 + (points.length - 1) * 28)
   const interval = (plotWidth - padding * 2) / Math.max(1, points.length - 1)
   const y = weight => plotBottom - ((weight - bottom) / (top - bottom)) * (plotBottom - plotTop)
   const markers = points.map((point, index) => ({

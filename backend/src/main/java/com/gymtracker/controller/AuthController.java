@@ -17,6 +17,7 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -73,6 +74,10 @@ public class AuthController {
         } catch (RuntimeException ex) {
             auditLogger.registrationFailure(servletRequest, "unexpected");
             throw ex;
+        } finally {
+            if (request != null) {
+                request.setPassword(null);
+            }
         }
     }
 
@@ -114,6 +119,9 @@ public class AuthController {
 
     @GetMapping("/me")
     public CurrentUserResponse me(@AuthenticationPrincipal SessionUser user) {
+        if (user == null) {
+            throw new AuthenticationCredentialsNotFoundException("Authentication required");
+        }
         return user.toResponse();
     }
 

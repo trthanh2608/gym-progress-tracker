@@ -194,7 +194,8 @@ class TrackerPersistenceIT {
         assertThat(unchanged.getReps()).isEqualTo(bobSet.getReps());
         assertThat(unchanged.getSetNumber()).isEqualTo(bobSet.getSetNumber());
         assertThat(unchanged.getWorkoutLog().getId()).isEqualTo(bobSet.getWorkoutLog().getId());
-        assertThat(unchanged.getWorkoutLog().getUser().getId()).isEqualTo(bob.getId());
+        assertThat(sets.findOwnedWorkoutLogId(bobSet.getId(), bob.getId()))
+                .contains(bobSet.getWorkoutLog().getId());
     }
 
     @Test
@@ -327,7 +328,7 @@ class TrackerPersistenceIT {
                         .content("""
                                 {"workoutLogId":%d,"weight":25.5,"reps":6}
                                 """.formatted(workoutId)))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.setNumber").value(2))
                 .andExpect(jsonPath("$.weight").value(25.5))
                 .andExpect(jsonPath("$.reps").value(6));
@@ -385,7 +386,7 @@ class TrackerPersistenceIT {
                         .content("""
                                 {"workoutLogId":%d,"weight":27.5,"reps":12}
                                 """.formatted(workoutId)))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.setNumber").value(1))
                 .andExpect(jsonPath("$.weight").value(27.5))
                 .andExpect(jsonPath("$.reps").value(12));

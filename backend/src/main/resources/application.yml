@@ -16,8 +16,7 @@ server:
 gym:
   security:
     cors:
-      allowed-origins:
-        - http://localhost:5173
+      allowed-origins: []
     rate-limit:
       enabled: true
       max-entries-per-endpoint: 10000
@@ -48,27 +47,27 @@ spring:
     enabled: false
 
   datasource:
-    url: jdbc:mysql://localhost:3306/gym_tracker?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
-    username: root
+    url: jdbc:mysql://localhost:3306/gym_tracker?useSSL=true&serverTimezone=UTC
+    username: ${DB_USERNAME:}
     password: ${DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
     database-platform: org.hibernate.dialect.MySQLDialect
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: false
     open-in-view: false
-    defer-datasource-initialization: true
+    defer-datasource-initialization: false
 
   sql:
     init:
-      mode: always
+      mode: never
 
 logging:
   level:
     root: INFO
-    com.gymtracker: DEBUG
-    org.hibernate.SQL: DEBUG
+    com.gymtracker: INFO
+    org.hibernate.SQL: "OFF"
     # Keep request parsing/validation details (which may contain credentials) out of logs.
     org.springframework.web: ERROR

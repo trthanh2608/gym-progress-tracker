@@ -22,10 +22,14 @@ export default function useTrackerCollection(load, prepare) {
         const records = await load({ signal })
         if (signal.aborted) return
         if (!Array.isArray(records)) throw new Error('The server returned an unexpected response.')
-        setResult({ version, records: prepare ? prepare(records) : records })
+        setResult({ version, records: prepare ? prepare(records) : records, error: undefined })
       } catch (error) {
         if (!signal.aborted && error.name !== 'AbortError') {
-          setResult({ version, error: formatCollectionError(error) })
+          setResult(previous => ({
+            version,
+            records: previous?.records,
+            error: formatCollectionError(error),
+          }))
         }
       }
     }
@@ -34,6 +38,13 @@ export default function useTrackerCollection(load, prepare) {
     return () => controller.abort()
   }, [load, prepare, version])
 
-  const current = result?.version === version ? result : null
-  return { records: current?.records ?? [], error: current?.error, loading: !current, refresh }
+  const hasRecords = Array.isArray(result?.records)
+  const isCurrent = result?.version === version
+  return {
+    records: result?.records ?? [],
+    error: isCurrent ? result.error : undefined,
+    loading: !isCurrent && !hasRecords,
+    refreshing: !isCurrent && hasRecords,
+    refresh,
+  }
 }

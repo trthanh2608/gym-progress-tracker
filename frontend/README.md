@@ -140,7 +140,7 @@ For complete details, see [Frontend Authentication Architecture](AUTHENTICATION.
 
 ## Browser Compatibility
 
-- **Actually tested**: Headless Google Chrome on `ubuntu-latest` in GitHub Actions CI (`.github/workflows/ci.yml`), and headless Google Chrome locally on Windows during development (Windows is not part of automated CI).
+- **Actually tested**: Headless Google Chrome on `ubuntu-24.04` in GitHub Actions CI (`.github/workflows/ci.yml`), and headless Google Chrome locally on Windows during development (Windows is not part of automated CI).
 - **Supported by executable discovery (not tested in CI)**: Microsoft Edge (Windows), Linux `chromium` / `chromium-browser`, and macOS Google Chrome via `tests/support/browser.mjs`, plus any compatible Chromium-based binary supplied via `CHROME_BIN`.
 - **Not verified**: Firefox, Safari, and mobile native browsers have not been verified by automated tests; the UI uses standard modern Web APIs including ES modules, native `<dialog>`, CSS `@container` queries, and `AbortSignal.any`.
 

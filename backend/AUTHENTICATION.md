@@ -34,7 +34,7 @@ Filter order enforced in `src/main/java/com/gymtracker/config/SecurityConfig.jav
 
 ## 2. Session-Based Authentication
 
-Configured in `src/main/resources/application.yml` (default development) and enforced fail-closed in `private-prod` (`src/main/resources/application-private-prod.yml` + `PrivateProdConfig`) and `demo` (`src/main/resources/application-demo.yml` + `DemoDatabaseConfig`):
+Configured with fail-safe defaults in `src/main/resources/application.yml` (local development overrides live in `src/main/resources/application-dev.yml`, activated via `--spring.profiles.active=dev`) and enforced fail-closed in `private-prod` (`src/main/resources/application-private-prod.yml` + `PrivateProdConfig`) and `demo` (`src/main/resources/application-demo.yml` + `DemoDatabaseConfig`):
 
 - **Tracking mode**: `server.servlet.session.tracking-modes: cookie` (URL `;jsessionid=` rewriting is disabled).
 - **Cookie settings**:
@@ -44,7 +44,7 @@ Configured in `src/main/resources/application.yml` (default development) and enf
   - `Secure: true` (requires HTTPS outside browsers' `localhost` development exception)
   - `SameSite: lax`
 - **Session timeout**: Defaults to `30m` of inactivity (`private-prod` binds `GYM_SESSION_TIMEOUT`, validated between `5m` and `120m`).
-- **Environment/profile differences**: In local development only, cookie/session properties can be overridden via runtime arguments (such as loopback-only `--server.servlet.session.cookie.secure=false` for HTTP clients that reject `Secure` cookies); in `private-prod` and `demo`, any weakening of cookie hardening or tracking mode fails application startup immediately.
+- **Environment/profile differences**: In local development only, cookie/session properties can be overridden via runtime arguments (such as loopback-only `--server.servlet.session.cookie.secure=false` for HTTP clients that reject `Secure` cookies); in both `private-prod` and `demo`, any weakening of cookie hardening (`JSESSIONID`, `Path=/`, `HttpOnly`, `Secure`, `SameSite=Lax`), session timeout, or cookie-only tracking mode fails application startup immediately.
 - **Session principal**: Successful login stores a `SessionUser(id, username, email)` principal with authority `ROLE_USER`. Raw passwords and JPA `User` entities are never persisted in the session.
 
 ---
@@ -127,17 +127,17 @@ Unauthenticated requests to protected routes return JSON `401` (`Authentication 
 
 ## 8. User Ownership Enforcement
 
-All domain services resolve the authenticated owner exclusively from `SecurityContextHolder` (`SessionUser.id()`), rejecting unauthenticated, missing, or unexpected principals. Client JSON fields (`userId`, `user`, or submitted record `id` on create) are ignored or rejected so callers cannot access or reassign another user's records:
+All domain services resolve the authenticated owner exclusively from `SecurityUtils.requireCurrentUserId()` (`SecurityContextHolder` / `SessionUser.id()`), rejecting unauthenticated, missing, or unexpected principals. Client JSON fields (`userId`, `user`, or submitted record `id` on create) are ignored or rejected so callers cannot access or reassign another user's records. All tracker and exercise catalog endpoints return explicit DTOs (`WorkoutLogResponse`, `WorkoutResponse`, `ExerciseSetResponse`, `NutritionLogResponse`, `BodyWeightLogResponse`, `ExerciseResponse`) without nested `User` entities or PII:
 
-- **`BodyWeightLogService`**: Uses `findByUser_IdOrderByLogDateDesc` and `findByIdAndUser_Id`. Null-owner, missing, and foreign-owned records all yield uniform `404` (`Body weight log not found`).
-- **`NutritionLogService`**: Uses `findByUser_IdOrderByLogDateDesc` and `findByIdAndUser_Id`, returning uniform `404` (`Nutrition log not found`) and serializing DTOs without nested user data.
-- **`WorkoutLogService`**: Uses `findByUser_Id`, `findByIdAndUser_Id`, and `findOwnedForUpdate`. Rejects client ownership overrides (`400`) and prevents modifying/deleting a parent workout while child sets exist (`409 Conflict`).
+- **`BodyWeightLogService`**: Uses `findOwnedFiltered` (bounded date range & limit) and `findByIdAndUser_Id`. Null-owner, missing, and foreign-owned records all yield uniform `404` (`Body weight log not found`).
+- **`NutritionLogService`**: Uses `findOwnedFiltered` (bounded date range & limit) and `findByIdAndUser_Id`, returning uniform `404` (`Nutrition log not found`).
+- **`WorkoutLogService`**: Uses `findOwnedFiltered`, `findByIdAndUser_Id`, and `findOwnedForUpdate`. Rejects client ownership overrides (`400`) and prevents modifying/deleting a parent workout while child sets exist (`409 Conflict`).
 - **`ExerciseSetService`**: Enforces parent-workout ownership across **every** set and progress operation:
-  - `getAllExerciseSets()` -> `findByWorkoutLog_User_Id(userId)`
+  - `getAllExerciseSets(limit)` -> `findByWorkoutLog_User_IdOrderByIdDesc(userId, pageable)`
   - `getExerciseSetById(id)` -> `findByIdAndWorkoutLog_User_Id(id, userId)`
   - `createExerciseSet(...)` -> locks parent via `workoutLogRepository.findOwnedForUpdate(workoutId, userId)`
-  - `updateExerciseSet(...)` / `deleteExerciseSet(...)` -> resolves owned set via `findByIdAndWorkoutLog_User_Id` and parent locks
-  - `getExerciseProgress(exerciseId)` -> `findByWorkoutLog_Exercise_IdAndWorkoutLog_User_IdOrderByWorkoutLog_WorkoutDateAsc(exerciseId, userId)`
+  - `updateExerciseSet(...)` / `deleteExerciseSet(...)` -> resolves scalar parent ID via `findOwnedWorkoutLogId(id, userId)` before acquiring `FOR UPDATE` locks (parent -> child) so Hibernate does not serve stale pre-lock cache state
+  - `getProgressByExerciseId(exerciseId, from, to, limit)` -> `findProgressByExerciseIdAndUserId(...)` JPQL projection
 
 ---
 

@@ -2,6 +2,7 @@ package com.gymtracker.controller;
 
 import com.gymtracker.config.SecurityConfig;
 import com.gymtracker.security.LoginAuthenticationProvider;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.context.LifecycleProperties;
@@ -44,6 +45,13 @@ class HealthControllerTest {
     @Autowired private HealthController healthController;
     @MockitoBean private LoginAuthenticationProvider loginAuthenticationProvider;
     @MockitoBean private DataSource dataSource;
+
+    @BeforeEach
+    void resetCache() {
+        healthController.setNanoTimeSupplier(System::nanoTime);
+        healthController.resetReadinessCache();
+        healthController.setAcceptingTraffic(true);
+    }
 
     @Test
     void livenessReturnsMinimalUpWithoutTouchingDatabase() throws Exception {
@@ -185,5 +193,29 @@ class HealthControllerTest {
         LifecycleProperties lifecycle = Binder.get(env).bindOrCreate("spring.lifecycle", LifecycleProperties.class);
         assertEquals(Shutdown.GRACEFUL, server.getShutdown());
         assertEquals(Duration.ofSeconds(30), lifecycle.getTimeoutPerShutdownPhase());
+    }
+
+    @Test
+    void readinessCachesDatabaseProbeWithinTtl() throws Exception {
+        Connection connection = mock(Connection.class);
+        Statement statement = mock(Statement.class);
+        ResultSet resultSet = mock(ResultSet.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.createStatement()).thenReturn(statement);
+        when(statement.executeQuery("SELECT 1")).thenReturn(resultSet);
+        when(resultSet.next()).thenReturn(true);
+        when(resultSet.getInt(1)).thenReturn(1);
+
+        java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(1_000_000_000L);
+        healthController.setNanoTimeSupplier(clock::get);
+
+        mvc.perform(get("/api/health/ready")).andExpect(status().isOk());
+        clock.addAndGet(1_000_000_000L);
+        mvc.perform(get("/api/health/ready")).andExpect(status().isOk());
+        verify(dataSource, times(1)).getConnection();
+
+        clock.addAndGet(1_500_000_000L);
+        mvc.perform(get("/api/health/ready")).andExpect(status().isOk());
+        verify(dataSource, times(2)).getConnection();
     }
 }

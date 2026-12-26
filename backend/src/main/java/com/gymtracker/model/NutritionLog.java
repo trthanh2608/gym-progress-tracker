@@ -1,9 +1,11 @@
 package com.gymtracker.model;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.LocalDate;
@@ -12,14 +14,16 @@ import java.time.LocalDate;
  * NutritionLog JPA Entity representing a user's nutrition record for a specific date.
  */
 @Entity
-@Table(name = "nutrition_logs")
+@Table(name = "nutrition_logs", indexes = {
+        @Index(name = "idx_nutrition_logs_user_date", columnList = "user_id, log_date")
+})
 public class NutritionLog {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
     private User user;
 
     private LocalDate logDate;

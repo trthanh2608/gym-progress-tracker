@@ -263,16 +263,13 @@ public class TrustedProxyFilter extends OncePerRequestFilter {
     }
 
     private static void writeError(HttpServletResponse response, int status, String message) throws IOException {
-        response.setStatus(status);
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "no-referrer");
         response.setHeader("Permissions-Policy", SecurityConfig.PERMISSIONS_POLICY);
         response.setHeader("Content-Security-Policy", SecurityConfig.API_CONTENT_SECURITY_POLICY);
-        response.setContentType("application/json");
-        response.getWriter().write("{\"status\":" + status + ",\"message\":\"" + message
-                + "\",\"error\":\"" + message + "\"}");
+        SecurityResponseWriter.writeJsonError(response, status, message);
     }
 
     private record ParsedHost(String host, int port) {

@@ -22,8 +22,9 @@ tracker.example.internal {
 	}
 	respond @non_monitoring_health 403
 
-	# Reverse proxy /api to loopback-bound Spring Boot with strict body & timeout limits.
-	handle /api/* {
+	# Reverse proxy exact /api and /api/* to loopback-bound Spring Boot with strict body & timeout limits.
+	@api path /api /api/*
+	handle @api {
 		request_body {
 			max_size 64KB
 		}
@@ -31,8 +32,8 @@ tracker.example.internal {
 		reverse_proxy 127.0.0.1:8080 {
 			transport http {
 				dial_timeout 5s
-				read_timeout 15s
-				write_timeout 15s
+				read_timeout 25s
+				write_timeout 25s
 			}
 
 			# Strip untrusted client forwarding headers, then inject verified proxy metadata.
@@ -54,6 +55,11 @@ tracker.example.internal {
 		root * /var/www/gym-progress-tracker/dist
 		try_files {path} /index.html
 		file_server
+
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@html not path /assets/*
+		header @html Cache-Control "no-cache"
 
 		header {
 			Strict-Transport-Security "max-age=31536000; includeSubDomains"

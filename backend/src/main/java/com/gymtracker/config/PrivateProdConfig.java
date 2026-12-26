@@ -496,8 +496,13 @@ public class PrivateProdConfig {
                 return false;
             }
         }
-        if (forbidDbAccountNames && (lower.contains("root") || lower.contains("admin"))) {
-            return false;
+        if (forbidDbAccountNames) {
+            if (lower.equals("root") || lower.equals("admin")) {
+                return false;
+            }
+            if (value.length() < 32 && (lower.contains("root") || lower.contains("admin"))) {
+                return false;
+            }
         }
         return true;
     }

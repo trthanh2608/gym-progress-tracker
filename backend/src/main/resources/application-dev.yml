@@ -1,0 +1,28 @@
+# Local development profile: activate explicitly with --spring.profiles.active=dev
+gym:
+  security:
+    cors:
+      allowed-origins:
+        - http://localhost:5173
+
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/gym_tracker?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    defer-datasource-initialization: true
+
+  sql:
+    init:
+      mode: always
+      data-locations: classpath:db/dev-exercises.sql
+
+logging:
+  level:
+    com.gymtracker: DEBUG
+    org.hibernate.SQL: DEBUG

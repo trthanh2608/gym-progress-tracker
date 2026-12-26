@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -89,10 +90,14 @@ class ExerciseSetControllerTest {
 
     @BeforeEach
     void stubOwnedQueries() {
-        when(exerciseSetRepository.findByWorkoutLog_User_Id(anyLong()))
+        when(exerciseSetRepository.findByWorkoutLog_User_IdOrderByIdDesc(anyLong(), any()))
                 .thenAnswer(call -> sets.stream().filter(set -> owns(set.getWorkoutLog(), call.getArgument(0))).toList());
         when(exerciseSetRepository.findByIdAndWorkoutLog_User_Id(anyLong(), anyLong()))
                 .thenAnswer(call -> ownedSet(call.getArgument(0), call.getArgument(1)));
+        when(exerciseSetRepository.findOwnedWorkoutLogId(anyLong(), anyLong()))
+                .thenAnswer(call -> ownedSet(call.getArgument(0), call.getArgument(1))
+                        .map(ExerciseSet::getWorkoutLog)
+                        .map(WorkoutLog::getId));
         when(exerciseSetRepository.findOwnedForUpdate(anyLong(), anyLong()))
                 .thenAnswer(call -> ownedSet(call.getArgument(0), call.getArgument(1)));
         when(workoutLogRepository.findOwnedForUpdate(anyLong(), anyLong())).thenAnswer(call ->
@@ -132,18 +137,20 @@ class ExerciseSetControllerTest {
         mockMvc.perform(get(PATH).with(sessionUser(new SessionUser(33L, "new", "new@example.test"))))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]", true));
-        verify(exerciseSetRepository).findByWorkoutLog_User_Id(USER_A.id());
-        verify(exerciseSetRepository).findByWorkoutLog_User_Id(USER_B.id());
+        verify(exerciseSetRepository).findByWorkoutLog_User_IdOrderByIdDesc(eq(USER_A.id()), any());
+        verify(exerciseSetRepository).findByWorkoutLog_User_IdOrderByIdDesc(eq(USER_B.id()), any());
     }
 
     @Test
     void ownersCanReadTheirOwnSets() throws Exception {
         mockMvc.perform(get(PATH + "/50").with(sessionUser(USER_A)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.workoutLog.id").value(10));
+                .andExpect(jsonPath("$.workoutLogId").value(10))
+                .andExpect(jsonPath("$.workoutLog").doesNotExist());
         mockMvc.perform(get(PATH + "/60").with(sessionUser(USER_B)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.workoutLog.id").value(20));
+                .andExpect(jsonPath("$.workoutLogId").value(20))
+                .andExpect(jsonPath("$.workoutLog").doesNotExist());
     }
 
     @ParameterizedTest
@@ -177,14 +184,13 @@ class ExerciseSetControllerTest {
         mockMvc.perform(post(PATH).with(sessionUser(USER_A)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{" + parent + "," + FIELDS + ",\"id\":60,\"userId\":22,\"user\":{\"id\":22}}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(90))
                 .andExpect(jsonPath("$.weight").value(23.5))
                 .andExpect(jsonPath("$.reps").value(8))
                 .andExpect(jsonPath("$.setNumber").value(2))
-                .andExpect(jsonPath("$.workoutLog.id").value(10))
-                .andExpect(jsonPath("$.workoutLog.workoutDate").value("2026-10-17"))
-                .andExpect(jsonPath("$.workoutLog.user.id").value(11));
+                .andExpect(jsonPath("$.workoutLogId").value(10))
+                .andExpect(jsonPath("$.workoutLog").doesNotExist());
 
         verify(workoutLogRepository).findOwnedForUpdate(10L, USER_A.id());
         assertEquals(30.0, setB.getWeight());
@@ -235,8 +241,8 @@ class ExerciseSetControllerTest {
                 .andExpect(jsonPath("$.weight").value(23.5))
                 .andExpect(jsonPath("$.reps").value(8))
                 .andExpect(jsonPath("$.setNumber").value(2))
-                .andExpect(jsonPath("$.workoutLog.id").value(10))
-                .andExpect(jsonPath("$.workoutLog.workoutDate").value("2026-10-17"));
+                .andExpect(jsonPath("$.workoutLogId").value(10))
+                .andExpect(jsonPath("$.workoutLog").doesNotExist());
 
         assertSame(workoutA, setA.getWorkoutLog());
         assertEquals(30.0, setB.getWeight());
@@ -298,7 +304,7 @@ class ExerciseSetControllerTest {
         mockMvc.perform(post(PATH).with(sessionUser(USER_A)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"workoutLogId\":10,\"weight\":23.5,\"reps\":8}"))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.setNumber").value(2))
                 .andExpect(jsonPath("$.weight").value(23.5))
                 .andExpect(jsonPath("$.reps").value(8));

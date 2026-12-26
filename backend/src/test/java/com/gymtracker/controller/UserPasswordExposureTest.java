@@ -18,7 +18,6 @@ import com.gymtracker.model.WorkoutLog;
 import com.gymtracker.service.BodyWeightLogService;
 import com.gymtracker.service.ExerciseSetService;
 import com.gymtracker.service.NutritionLogService;
-import com.gymtracker.service.UserService;
 import com.gymtracker.service.WorkoutLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,7 +51,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = {
-        UserController.class,
         WorkoutLogController.class,
         ExerciseSetController.class,
         NutritionLogController.class,
@@ -74,9 +72,6 @@ class UserPasswordExposureTest {
 
     @Autowired
     private ObjectMapper objectMapper;
-
-    @MockitoBean
-    private UserService userService;
 
     @MockitoBean
     private WorkoutLogService workoutLogService;
@@ -106,25 +101,25 @@ class UserPasswordExposureTest {
         bodyWeightLog = new BodyWeightLog(30L, user, date, 72.5);
         WorkoutResponse workoutResponse = new WorkoutResponse(workoutLog, exerciseSet);
 
-        when(workoutLogService.getAllWorkoutLogs()).thenReturn(List.of(workoutLog));
+        when(workoutLogService.getAllWorkoutLogs(any(), any(), any())).thenReturn(List.of(workoutLog));
         when(workoutLogService.getWorkoutLogById(10L)).thenReturn(workoutLog);
-        when(workoutLogService.getWorkoutHistory()).thenReturn(List.of(workoutResponse));
+        when(workoutLogService.getWorkoutHistory(any(), any(), any())).thenReturn(List.of(workoutResponse));
         when(workoutLogService.submitWorkout(any(WorkoutLogRequest.class))).thenReturn(workoutResponse);
         when(workoutLogService.updateWorkoutLog(eq(10L), any(WorkoutLogUpdateRequest.class)))
                 .thenReturn(workoutLog);
 
-        when(exerciseSetService.getAllExerciseSets()).thenReturn(List.of(exerciseSet));
+        when(exerciseSetService.getAllExerciseSets(any())).thenReturn(List.of(exerciseSet));
         when(exerciseSetService.getExerciseSetById(50L)).thenReturn(exerciseSet);
         when(exerciseSetService.createExerciseSet(any())).thenReturn(exerciseSet);
         when(exerciseSetService.updateExerciseSet(eq(50L), any())).thenReturn(exerciseSet);
 
-        when(nutritionLogService.getAllNutritionLogs()).thenReturn(List.of(nutritionLog));
+        when(nutritionLogService.getAllNutritionLogs(any(), any(), any())).thenReturn(List.of(nutritionLog));
         when(nutritionLogService.getNutritionLogById(20L)).thenReturn(nutritionLog);
         when(nutritionLogService.createNutritionLog(any(NutritionLogRequest.class))).thenReturn(nutritionLog);
         when(nutritionLogService.updateNutritionLog(eq(20L), any(NutritionLogRequest.class)))
                 .thenReturn(nutritionLog);
 
-        when(bodyWeightLogService.getAllBodyWeightLogs()).thenReturn(List.of(bodyWeightLog));
+        when(bodyWeightLogService.getAllBodyWeightLogs(any(), any(), any())).thenReturn(List.of(bodyWeightLog));
         when(bodyWeightLogService.getBodyWeightLogById(30L)).thenReturn(bodyWeightLog);
         when(bodyWeightLogService.createBodyWeightLog(any(BodyWeightLogRequest.class))).thenReturn(bodyWeightLog);
         when(bodyWeightLogService.updateBodyWeightLog(eq(30L), any(BodyWeightLogRequest.class)))
@@ -146,9 +141,15 @@ class UserPasswordExposureTest {
                 .andReturn().getResponse().getContentAsByteArray();
         JsonNode response = objectMapper.readTree(responseBytes);
 
-        // Search recursively, including users repeated inside WorkoutResponse and its sets.
+        // Search recursively: DTO responses must omit passwords and nested User PII at every depth.
         assertTrue(response.findValues("password").isEmpty(),
                 "API responses must omit password fields at every nesting level");
+        assertTrue(response.findValues("user").isEmpty(),
+                "Tracker API responses must omit nested user entities");
+        assertTrue(response.findValues("username").isEmpty(),
+                "Tracker API responses must omit username PII");
+        assertTrue(response.findValues("email").isEmpty(),
+                "Tracker API responses must omit email PII");
         if (path.startsWith("/api/nutrition-logs")) {
             JsonNode log = response.isArray() ? response.get(0) : response;
             assertEquals(6, log.size(), "Nutrition responses expose only the ID, date, and four nutrition values");
@@ -158,14 +159,6 @@ class UserPasswordExposureTest {
             assertEquals(120.0, log.path("protein").asDouble());
             assertEquals(250.0, log.path("carbs").asDouble());
             assertEquals(70.0, log.path("fat").asDouble());
-            return;
-        }
-        List<JsonNode> users = response.findParents("username");
-        assertTrue(!users.isEmpty(), "The response must still contain user details");
-        for (JsonNode user : users) {
-            assertEquals(1L, user.path("id").asLong());
-            assertEquals("student", user.path("username").asText());
-            assertEquals("student@example.com", user.path("email").asText());
         }
     }
 
@@ -178,11 +171,11 @@ class UserPasswordExposureTest {
                 Arguments.of("PUT", "/api/workout-logs/10", 200),
                 Arguments.of("GET", "/api/exercise-sets", 200),
                 Arguments.of("GET", "/api/exercise-sets/50", 200),
-                Arguments.of("POST", "/api/exercise-sets", 200),
+                Arguments.of("POST", "/api/exercise-sets", 201),
                 Arguments.of("PUT", "/api/exercise-sets/50", 200),
                 Arguments.of("GET", "/api/nutrition-logs", 200),
                 Arguments.of("GET", "/api/nutrition-logs/20", 200),
-                Arguments.of("POST", "/api/nutrition-logs", 200),
+                Arguments.of("POST", "/api/nutrition-logs", 201),
                 Arguments.of("PUT", "/api/nutrition-logs/20", 200),
                 Arguments.of("GET", "/api/body-weight-logs", 200),
                 Arguments.of("GET", "/api/body-weight-logs/30", 200),
@@ -196,7 +189,6 @@ class UserPasswordExposureTest {
     void userDirectory_isForbiddenInsteadOfExposingUserDetails(String path) throws Exception {
         mockMvc.perform(request(HttpMethod.GET, path).with(sessionUser()))
                 .andExpect(status().isForbidden());
-        verifyNoInteractions(userService);
     }
 
     private Object requestBody(String method, String path) {
