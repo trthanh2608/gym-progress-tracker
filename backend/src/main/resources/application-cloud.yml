@@ -1,0 +1,35 @@
+# Cloud deployment profile (e.g., Render Free + TiDB Cloud Starter MySQL-compatible)
+# Activate explicitly with SPRING_PROFILES_ACTIVE=cloud
+server:
+  port: ${PORT:8080}
+
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      max-lifetime: 600000
+      connection-timeout: 30000
+      validation-timeout: 5000
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    open-in-view: false
+    defer-datasource-initialization: true
+
+  sql:
+    init:
+      mode: always
+      data-locations: classpath:db/dev-exercises.sql
+
+logging:
+  level:
+    root: INFO
+    com.gymtracker: INFO
+    org.hibernate.SQL: "OFF"
+    org.springframework.web: ERROR

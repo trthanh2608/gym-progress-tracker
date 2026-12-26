@@ -1,0 +1,7 @@
+target/
+demo/
+migration-review/
+*.md
+.env
+.env.*
+*.log
